@@ -420,6 +420,7 @@ def VkSubmitInfo {
 /// Dynamically loaded Vulkan 1.3 global entry points.
 pub struct VkEntry {
 	handle: *ffi.CVoid
+	ownsHandle: Bool
 	libraryPath: String
 	closed: Bool
 	getInstanceProcAddr: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]
@@ -436,6 +437,22 @@ pub struct VkInstance {
 	destroyFn: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
 	enumeratePhysicalDevicesFn: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]
 	destroyed: Bool
+	cache: ?^GfxSymbolCache
+}
+
+fun VulkanInstanceCachePrefix(instance: *ffi.CVoid) -> String {
+	"i:" + I64ToString(instance as USize as I64) + ":"
+}
+
+fun VulkanProcCacheKey(instance: ?*ffi.CVoid, name: String) -> String {
+	match instance {
+		.None => "g:" + name
+		.Some(p) => VulkanInstanceCachePrefix(p) + name
+	}
+}
+
+fun UnsupportedVkCreateInstance(_info: *VkInstanceCreateInfo, _alloc: ?*ffi.CVoid, _out: *?*ffi.CVoid) -> I32 {
+	VK_ERROR_INITIALIZATION_FAILED
 }
 
 fun LookupVkProc(getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid], instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
@@ -496,6 +513,7 @@ fun OpenVkEntryFromCandidates(candidates: List[String]) -> VkEntry ! GfxError {
 
 			return .Ok(VkEntry{
 				handle: handle
+				ownsHandle: true
 				libraryPath: cand
 				closed: false
 				getInstanceProcAddr: getProc
@@ -539,6 +557,25 @@ def VkEntry {
 		}
 	}
 
+	/// Wraps a user-supplied `vkGetInstanceProcAddr` callback for custom loaders and tests.
+	pub fun FromProcAddress(callback: ?ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]) -> VkEntry ! GfxError {
+		match callback {
+			.None => .Err(GfxError.NullLoader("Vulkan getInstanceProcAddr callback must not be null"))
+			.Some(cb) => .Ok(VkEntry{
+				handle: 0 as USize as *ffi.CVoid
+				ownsHandle: false
+				libraryPath: "<callback>"
+				closed: false
+				getInstanceProcAddr: cb
+				enumerateInstanceVersion: .None
+				createInstance: ffi.CFunc.Of(UnsupportedVkCreateInstance)
+				destroyInstance: .None
+				enumeratePhysicalDevices: .None
+				cache: box GfxSymbolCache.New()
+			})
+		}
+	}
+
 	/// Returns the resolved shared library path used to open this `VkEntry`.
 
 	pub fun LibraryPath(self) -> String {
@@ -546,11 +583,11 @@ def VkEntry {
 	}
 
 	/// Looks up a Vulkan global or instance-level command via `vkGetInstanceProcAddr`,
-	/// caching results by scope.
+	/// caching results per scope and per instance handle.
 
 	pub fun GetInstanceProcAddr(self, instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
 		if self.closed { return .None }
-		let cacheKey = if instance == .None { "g:" + name } else { "i:" + name }
+		let cacheKey = VulkanProcCacheKey(instance, name)
 		match self.cache.Lookup(cacheKey) {
 			.Some(entry) => return entry.ptr
 			.None => {}
@@ -625,6 +662,7 @@ def VkEntry {
 			destroyFn: destroyFn
 			enumeratePhysicalDevicesFn: enumDevFn
 			destroyed: false
+			cache: .Some(self.cache)
 		})
 	}
 
@@ -660,6 +698,7 @@ def VkEntry {
 			}
 			.None => {}
 		}
+		self.cache.RemovePrefix(VulkanInstanceCachePrefix(instance))
 	}
 
 	/// Calls `vkEnumeratePhysicalDevices` directly on a raw `VkInstance` pointer.
@@ -684,7 +723,9 @@ def VkEntry {
 	pub fun Close(var self) {
 		if self.closed { return }
 		self.cache.Clear()
-		DynClose(self.handle)
+		if self.ownsHandle {
+			DynClose(self.handle)
+		}
 		self.closed = true
 	}
 }
@@ -749,6 +790,9 @@ def VkInstance {
 		if let .Some(inst) = self.handle {
 			if let .Some(fnPtr) = self.destroyFn {
 				unsafe fnPtr(.Some(inst), .None)
+			}
+			if let .Some(c) = self.cache {
+				c.RemovePrefix(VulkanInstanceCachePrefix(inst))
 			}
 		}
 		self.handle = .None

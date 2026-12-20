@@ -44,6 +44,19 @@ def GfxSymbolCache {
 		self.entries.Set(key, entry)
 	}
 
+	/// Deletes every cached entry whose key starts with `prefix`.
+	pub fun RemovePrefix(var self, prefix: String) {
+		let keys = self.entries.Keys()
+		var i = 0
+		for i < keys.Len() {
+			let k = keys[i]
+			if k.StartsWith(prefix) {
+				_ = self.entries.Delete(k)
+			}
+			i += 1
+		}
+	}
+
 	/// Clears all cached entries.
 	pub fun Clear(var self) {
 		self.entries = Map.New()
