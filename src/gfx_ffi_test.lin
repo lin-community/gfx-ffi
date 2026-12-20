@@ -39,6 +39,61 @@ fun StubNullProc(_name: *U8) -> ?*ffi.CVoid {
 	.None
 }
 
+unsafe var gFakeVkDestroyCalls: I64 = 0
+unsafe var gFakeVkDestroyHandle: USize = 0usize
+unsafe var gFakeVkNextInstance: USize = 0x5000usize
+
+fun FakeVkCreateInstance(_info: *VkInstanceCreateInfo, _alloc: ?*ffi.CVoid, out: *?*ffi.CVoid) -> I32 {
+	unsafe {
+		let handle = gFakeVkNextInstance
+		gFakeVkNextInstance += 0x1000usize
+		*out = .Some(handle as *ffi.CVoid)
+	}
+	VK_SUCCESS
+}
+
+fun FakeVkDestroyInstance(instance: ?*ffi.CVoid, _alloc: ?*ffi.CVoid) {
+	unsafe {
+		gFakeVkDestroyCalls += 1
+		gFakeVkDestroyHandle = match instance {
+			.Some(p) => p as USize
+			.None => 0usize
+		}
+	}
+}
+
+fun ResetFakeVkDestroyState() {
+	unsafe {
+		gFakeVkDestroyCalls = 0
+		gFakeVkDestroyHandle = 0usize
+	}
+}
+
+fun FakeVkDestroyCallCount() -> I64 {
+	unsafe {
+		gFakeVkDestroyCalls
+	}
+}
+
+fun FakeVkDestroyLastHandle() -> USize {
+	unsafe {
+		gFakeVkDestroyHandle
+	}
+}
+
+fun NewFakeVkEntry() -> VkEntry ! GfxError {
+	let cb: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid] = ffi.CFunc.Of(StubVkGetInstanceProcAddr)
+	match VkEntry.FromProcAddress(.Some(cb)) {
+		.Ok(v) => {
+			var entry = v
+			entry.createInstance = ffi.CFunc.Of(FakeVkCreateInstance)
+			entry.destroyInstance = .Some(ffi.CFunc.Of(FakeVkDestroyInstance))
+			.Ok(entry)
+		}
+		.Err(e) => .Err(e)
+	}
+}
+
 @Test
 fun TestVulkanApiVersionEncodingAndDecoding(t: ^testing.Test) {
 	t.Assert(VK_MAKE_API_VERSION(0u32, 1u32, 0u32, 0u32) == VK_API_VERSION_1_0)
@@ -411,6 +466,144 @@ fun TestVulkanInstanceScopedSymbolCacheAndInvalidation(t: ^testing.Test) {
 	entry.Close()
 	t.Assert(entry.GetInstanceProcAddr(.Some(instA), "vkTestProc") == .None)
 	t.Equal(entry.SymbolCacheLen(), 0)
+}
+
+@Test
+fun TestVulkanEntryCloseDefersUnloadAndDestroyIsSafe(t: ^testing.Test) {
+	// Regression: Close-then-Destroy must never call a function pointer into an unloaded library.
+	ResetFakeVkDestroyState()
+	var entry = match NewFakeVkEntry() {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	var inst = match entry.CreateInstance(VkInstanceCreateInfo.New(.None)) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	let handleOpt = inst.Handle()
+	let expectedHandle = match handleOpt {
+		.Some(p) => p as USize
+		.None => 0usize
+	}
+	t.Assert(expectedHandle != 0usize)
+	t.Equal(entry.LiveInstanceCount(), 1)
+	t.Assert(!inst.IsDestroyed())
+
+	// Close invalidates public operations immediately but defers dlclose while the instance lives.
+	entry.Close()
+	t.Assert(entry.IsClosed())
+	t.Assert(inst.Handle() == .None)
+	t.Assert(entry.lifecycle.unloaded == false)
+	match inst.EnumeratePhysicalDevices() {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+	match entry.CreateInstance(VkInstanceCreateInfo.New(.None)) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+
+	// Destroy after Close still safely invokes the valid destroy pointer, then unloads.
+	inst.Destroy()
+	t.Equal(FakeVkDestroyCallCount(), 1)
+	t.Assert(FakeVkDestroyLastHandle() == expectedHandle)
+	t.Assert(inst.IsDestroyed())
+	t.Assert(inst.Handle() == .None)
+	t.Equal(entry.LiveInstanceCount(), 0)
+	t.Assert(entry.lifecycle.unloaded)
+
+	// Repeated Destroy after unload is a safe no-op and never touches stale code.
+	inst.Destroy()
+	t.Equal(FakeVkDestroyCallCount(), 1)
+}
+
+@Test
+fun TestVulkanInstanceDestroyIsIdempotentAndOrdered(t: ^testing.Test) {
+	// Regression: Destroy twice / copied handle never double-destroys; normal Destroy then Close unloads.
+	ResetFakeVkDestroyState()
+	var entry = match NewFakeVkEntry() {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	var inst = match entry.CreateInstance(VkInstanceCreateInfo.New(.None)) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	var copy = inst
+	t.Equal(entry.LiveInstanceCount(), 1)
+
+	inst.Destroy()
+	t.Equal(FakeVkDestroyCallCount(), 1)
+	t.Assert(inst.IsDestroyed())
+	t.Assert(copy.IsDestroyed())
+	t.Assert(inst.Handle() == .None)
+	t.Assert(copy.Handle() == .None)
+	t.Equal(entry.LiveInstanceCount(), 0)
+	t.Assert(entry.lifecycle.unloaded == false)
+
+	// Repeated destroys on the original and its value copy are no-ops.
+	inst.Destroy()
+	copy.Destroy()
+	t.Equal(FakeVkDestroyCallCount(), 1)
+
+	// Normal Destroy followed by Close unloads exactly once and leaves destroy state intact.
+	entry.Close()
+	t.Assert(entry.IsClosed())
+	t.Assert(entry.lifecycle.unloaded)
+	t.Equal(FakeVkDestroyCallCount(), 1)
+	entry.Close()
+	t.Equal(FakeVkDestroyCallCount(), 1)
+}
+
+@Test
+fun TestVulkanEntryLifecycleSharedAcrossCopiesAndUnloadGuard(t: ^testing.Test) {
+	// Regression: closing any VkEntry copy closes all copies and never invokes unloaded code.
+	ResetFakeVkDestroyState()
+	var entry = match NewFakeVkEntry() {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	var entryCopy = entry
+	var inst = match entry.CreateInstance(VkInstanceCreateInfo.New(.None)) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+
+	entryCopy.Close()
+	t.Assert(entry.IsClosed())
+	t.Assert(entryCopy.IsClosed())
+	t.Assert(entry.lifecycle.unloaded == false)
+	t.Assert(inst.Handle() == .None)
+	entry.Close()
+	t.Assert(entry.lifecycle.unloaded == false)
+
+	// Defense in depth: even if the loader was already unloaded, Destroy must skip stale code.
+	unsafe {
+		entry.lifecycle.unloaded = true
+	}
+	inst.Destroy()
+	t.Equal(FakeVkDestroyCallCount(), 0)
+	t.Assert(inst.IsDestroyed())
+	t.Assert(inst.Handle() == .None)
+	t.Equal(entry.LiveInstanceCount(), 0)
 }
 
 @Test
