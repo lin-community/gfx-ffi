@@ -200,11 +200,25 @@ pub struct VkOffset2D {
 	pub y: I32 = 0 as I32
 }
 
+def VkOffset2D {
+	/// Creates a `VkOffset2D` with `(x, y)`.
+	pub fun New(x: I32, y: I32) -> VkOffset2D {
+		VkOffset2D{ x: x; y: y }
+	}
+}
+
 /// C ABI layout matching `VkExtent2D`.
 @ReprC
 pub struct VkExtent2D {
 	pub width: U32 = 0u32
 	pub height: U32 = 0u32
+}
+
+def VkExtent2D {
+	/// Creates a `VkExtent2D` with `(width, height)`.
+	pub fun New(width: U32, height: U32) -> VkExtent2D {
+		VkExtent2D{ width: width; height: height }
+	}
 }
 
 /// C ABI layout matching `VkExtent3D`.
@@ -215,11 +229,28 @@ pub struct VkExtent3D {
 	pub depth: U32 = 1u32
 }
 
+def VkExtent3D {
+	/// Creates a `VkExtent3D` with `(width, height, depth)`.
+	pub fun New(width: U32, height: U32, depth: U32) -> VkExtent3D {
+		VkExtent3D{ width: width; height: height; depth: depth }
+	}
+}
+
 /// C ABI layout matching `VkRect2D`.
 @ReprC
 pub struct VkRect2D {
 	pub offset: VkOffset2D = VkOffset2D{}
 	pub extent: VkExtent2D = VkExtent2D{}
+}
+
+def VkRect2D {
+	/// Creates a `VkRect2D` from offset and extent components.
+	pub fun New(offsetX: I32, offsetY: I32, width: U32, height: U32) -> VkRect2D {
+		VkRect2D{
+			offset: VkOffset2D{ x: offsetX; y: offsetY }
+			extent: VkExtent2D{ width: width; height: height }
+		}
+	}
 }
 
 /// C ABI layout matching `VkViewport`.
@@ -233,6 +264,20 @@ pub struct VkViewport {
 	pub maxDepth: F32 = 1.0 as F32
 }
 
+def VkViewport {
+	/// Creates a `VkViewport` with depth range `[0.0, 1.0]`.
+	pub fun New(x: F32, y: F32, width: F32, height: F32) -> VkViewport {
+		VkViewport{
+			x: x
+			y: y
+			width: width
+			height: height
+			minDepth: 0.0 as F32
+			maxDepth: 1.0 as F32
+		}
+	}
+}
+
 /// C ABI layout matching `VkClearColorValue` (float32 RGBA view, 16 bytes).
 @ReprC
 pub struct VkClearColorValue {
@@ -240,6 +285,18 @@ pub struct VkClearColorValue {
 	pub g: F32 = 0.0 as F32
 	pub b: F32 = 0.0 as F32
 	pub a: F32 = 1.0 as F32
+}
+
+def VkClearColorValue {
+	/// Creates a `VkClearColorValue` with RGBA float components.
+	pub fun New(r: F32, g: F32, b: F32, a: F32) -> VkClearColorValue {
+		VkClearColorValue{
+			r: r
+			g: g
+			b: b
+			a: a
+		}
+	}
 }
 
 /// C ABI layout matching `VkApplicationInfo`.
@@ -252,6 +309,21 @@ pub struct VkApplicationInfo {
 	pub pEngineName: ?*U8 = .None
 	pub engineVersion: U32 = 0u32
 	pub apiVersion: U32 = VK_API_VERSION_1_3
+}
+
+def VkApplicationInfo {
+	/// Creates a reusable `VkApplicationInfo` with explicit application/engine name pointers.
+	pub fun New(appName: ?*U8, engineName: ?*U8, appVersion: U32, engineVersion: U32, apiVersion: U32) -> VkApplicationInfo {
+		VkApplicationInfo{
+			sType: VK_STRUCTURE_TYPE_APPLICATION_INFO
+			pNext: .None
+			pApplicationName: appName
+			applicationVersion: appVersion
+			pEngineName: engineName
+			engineVersion: engineVersion
+			apiVersion: apiVersion
+		}
+	}
 }
 
 /// C ABI layout matching `VkInstanceCreateInfo`.
@@ -267,6 +339,22 @@ pub struct VkInstanceCreateInfo {
 	pub ppEnabledExtensionNames: ?*ffi.CVoid = .None
 }
 
+def VkInstanceCreateInfo {
+	/// Creates a `VkInstanceCreateInfo` referencing `appInfo` with no layers or extensions.
+	pub fun New(appInfo: ?*VkApplicationInfo) -> VkInstanceCreateInfo {
+		VkInstanceCreateInfo{
+			sType: VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+			pNext: .None
+			flags: 0u32
+			pApplicationInfo: appInfo
+			enabledLayerCount: 0u32
+			ppEnabledLayerNames: .None
+			enabledExtensionCount: 0u32
+			ppEnabledExtensionNames: .None
+		}
+	}
+}
+
 /// C ABI layout matching `VkBufferCreateInfo`.
 @ReprC
 pub struct VkBufferCreateInfo {
@@ -278,6 +366,22 @@ pub struct VkBufferCreateInfo {
 	pub sharingMode: U32 = VK_SHARING_MODE_EXCLUSIVE
 	pub queueFamilyIndexCount: U32 = 0u32
 	pub pQueueFamilyIndices: ?*U32 = .None
+}
+
+def VkBufferCreateInfo {
+	/// Creates an exclusive-sharing `VkBufferCreateInfo` for `size` bytes with `usage` flags.
+	pub fun New(size: U64, usage: U32) -> VkBufferCreateInfo {
+		VkBufferCreateInfo{
+			sType: VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
+			pNext: .None
+			flags: 0u32
+			size: size
+			usage: usage
+			sharingMode: VK_SHARING_MODE_EXCLUSIVE
+			queueFamilyIndexCount: 0u32
+			pQueueFamilyIndices: .None
+		}
+	}
 }
 
 /// C ABI layout matching `VkSubmitInfo`.
@@ -294,6 +398,23 @@ pub struct VkSubmitInfo {
 	pub pSignalSemaphores: ?*U64 = .None
 }
 
+def VkSubmitInfo {
+	/// Creates a submit descriptor with one command buffer and signal semaphore pointer.
+	pub fun New(commandBuffers: ?*ffi.CVoid, commandBufferCount: U32, signalSemaphores: ?*U64, signalCount: U32) -> VkSubmitInfo {
+		VkSubmitInfo{
+			sType: VK_STRUCTURE_TYPE_SUBMIT_INFO
+			pNext: .None
+			waitSemaphoreCount: 0u32
+			pWaitSemaphores: .None
+			pWaitDstStageMask: .None
+			commandBufferCount: commandBufferCount
+			pCommandBuffers: commandBuffers
+			signalSemaphoreCount: signalCount
+			pSignalSemaphores: signalSemaphores
+		}
+	}
+}
+
 // --- Dynamic Vulkan Entry Loader & Instance Handle ---
 
 /// Dynamically loaded Vulkan 1.3 global entry points.
@@ -306,6 +427,7 @@ pub struct VkEntry {
 	createInstance: ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
 	destroyInstance: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
 	enumeratePhysicalDevices: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]
+	cache: ^GfxSymbolCache
 }
 
 /// Handle to a created `VkInstance` with resolved instance-level commands.
@@ -325,14 +447,14 @@ fun LookupVkProc(getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid], instance
 }
 
 fun OpenVkEntryFromCandidates(candidates: List[String]) -> VkEntry ! GfxError {
-	var tried = ""
+	let triedSb = StringBuilder.New()
 	var i: I64 = 0
 	for i < candidates.Len() {
 		let cand = candidates[i]
-		if tried.Len() > 0 {
-			tried = tried + ", "
+		if triedSb.Len() > 0 {
+			triedSb.Append(", ")
 		}
-		tried = tried + cand
+		triedSb.Append(cand)
 		if let .Some(handle) = DynOpen(cand) {
 			let pGetProc = match DynSym(handle, "vkGetInstanceProcAddr") {
 				.Some(p) => p
@@ -381,11 +503,12 @@ fun OpenVkEntryFromCandidates(candidates: List[String]) -> VkEntry ! GfxError {
 				createInstance: pCreateInst as ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
 				destroyInstance: optDestroy
 				enumeratePhysicalDevices: optEnumDevs
+				cache: box GfxSymbolCache.New()
 			})
 		}
 		i += 1
 	}
-	.Err(GfxError.LibraryNotFound("unable to load Vulkan shared library (tried: " + tried + "); set LIN_VULKAN_LIB or install the Vulkan loader / MoltenVK"))
+	.Err(GfxError.LibraryNotFound("unable to load Vulkan shared library (tried: " + triedSb.Build() + "); set LIN_VULKAN_LIB or install the Vulkan loader / MoltenVK"))
 }
 
 def VkEntry {
@@ -422,12 +545,32 @@ def VkEntry {
 		self.libraryPath
 	}
 
-	/// Looks up a Vulkan global or instance-level command via `vkGetInstanceProcAddr`.
+	/// Looks up a Vulkan global or instance-level command via `vkGetInstanceProcAddr`,
+	/// caching results by scope.
 
 	pub fun GetInstanceProcAddr(self, instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
 		if self.closed { return .None }
+		let cacheKey = if instance == .None { "g:" + name } else { "i:" + name }
+		match self.cache.Lookup(cacheKey) {
+			.Some(entry) => return entry.ptr
+			.None => {}
+		}
 		let fnPtr = self.getInstanceProcAddr
-		LookupVkProc(fnPtr, instance, name)
+		let resolved = LookupVkProc(fnPtr, instance, name)
+		self.cache.Store(cacheKey, resolved != .None, resolved)
+		resolved
+	}
+
+	/// Returns the number of cached symbol lookups for this Vulkan entry.
+
+	pub fun SymbolCacheLen(self) -> I64 {
+		self.cache.Len()
+	}
+
+	/// Clears the entry-level symbol lookup cache.
+
+	pub fun ClearSymbolCache(self) {
+		self.cache.Clear()
 	}
 
 	/// Queries the highest Vulkan API version supported by the instance-level loader.
@@ -468,13 +611,12 @@ def VkEntry {
 			.None => return .Err(GfxError.VulkanError(VK_ERROR_INITIALIZATION_FAILED, "vkCreateInstance returned null handle"))
 		}
 
-		let getProc = self.getInstanceProcAddr
 		var destroyFn = self.destroyInstance
-		if let .Some(p) = LookupVkProc(getProc, .Some(instPtr), "vkDestroyInstance") {
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkDestroyInstance") {
 			destroyFn = .Some(p as ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit])
 		}
 		var enumDevFn = self.enumeratePhysicalDevices
-		if let .Some(p) = LookupVkProc(getProc, .Some(instPtr), "vkEnumeratePhysicalDevices") {
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkEnumeratePhysicalDevices") {
 			enumDevFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32])
 		}
 
@@ -495,25 +637,9 @@ def VkEntry {
 			unsafe ffi.Free(cApp as *ffi.CVoid)
 			unsafe ffi.Free(cEng as *ffi.CVoid)
 		}
-		var appInfo = VkApplicationInfo{
-			sType: VK_STRUCTURE_TYPE_APPLICATION_INFO
-			pNext: .None
-			pApplicationName: .Some(cApp)
-			applicationVersion: VK_MAKE_API_VERSION(0u32, 0u32, 1u32, 0u32)
-			pEngineName: .Some(cEng)
-			engineVersion: VK_MAKE_API_VERSION(0u32, 0u32, 1u32, 0u32)
-			apiVersion: apiVersion
-		}
-		let createInfo = VkInstanceCreateInfo{
-			sType: VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
-			pNext: .None
-			flags: 0u32
-			pApplicationInfo: .Some(unsafe &appInfo)
-			enabledLayerCount: 0u32
-			ppEnabledLayerNames: .None
-			enabledExtensionCount: 0u32
-			ppEnabledExtensionNames: .None
-		}
+		let version = VK_MAKE_API_VERSION(0u32, 0u32, 1u32, 0u32)
+		var appInfo = VkApplicationInfo.New(.Some(cApp), .Some(cEng), version, version, apiVersion)
+		let createInfo = VkInstanceCreateInfo.New(.Some(unsafe &appInfo))
 		self.CreateInstance(createInfo)
 	}
 
@@ -521,14 +647,18 @@ def VkEntry {
 
 	pub fun DestroyInstance(self, instance: *ffi.CVoid) {
 		if self.closed { return }
-		let getProc = self.getInstanceProcAddr
-		if let .Some(p) = LookupVkProc(getProc, .Some(instance), "vkDestroyInstance") {
-			let fnPtr = p as ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
-			unsafe fnPtr(.Some(instance), .None)
-			return
+		var fnOpt: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit] = self.destroyInstance
+		match self.GetInstanceProcAddr(.Some(instance), "vkDestroyInstance") {
+			.Some(p) => {
+				fnOpt = .Some(p as ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit])
+			}
+			.None => {}
 		}
-		if let .Some(fnPtr) = self.destroyInstance {
-			unsafe fnPtr(.Some(instance), .None)
+		match fnOpt {
+			.Some(fnPtr) => {
+				_ = unsafe fnPtr(.Some(instance), .None)
+			}
+			.None => {}
 		}
 	}
 
@@ -538,9 +668,8 @@ def VkEntry {
 		if self.closed {
 			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
 		}
-		let getProc = self.getInstanceProcAddr
 		var optFn = self.enumeratePhysicalDevices
-		if let .Some(p) = LookupVkProc(getProc, .Some(instance), "vkEnumeratePhysicalDevices") {
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instance), "vkEnumeratePhysicalDevices") {
 			optFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32])
 		}
 		let fnPtr = match optFn {
@@ -554,6 +683,7 @@ def VkEntry {
 
 	pub fun Close(var self) {
 		if self.closed { return }
+		self.cache.Clear()
 		DynClose(self.handle)
 		self.closed = true
 	}

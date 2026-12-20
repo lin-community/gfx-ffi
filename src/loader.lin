@@ -3,6 +3,53 @@
 import std.ffi
 import std.os
 
+/// Cached result of a dynamic symbol lookup (including negative caching of missing symbols).
+pub struct GfxCachedSymbol {
+	pub found: Bool
+	pub ptr: ?*ffi.CVoid
+}
+
+/// Shared symbol lookup cache used by `GlLoader`, `VkEntry`, and `VkInstance` to avoid repeated `dlsym`/callback lookups.
+pub struct GfxSymbolCache {
+	entries: Map[String, ^GfxCachedSymbol]
+}
+
+def GfxSymbolCache {
+	/// Creates an empty symbol cache.
+	pub fun New() -> GfxSymbolCache {
+		GfxSymbolCache{ entries: Map.New() }
+	}
+
+	/// Returns the number of cached symbol lookups (hits and misses).
+	pub fun Len(self) -> I64 {
+		self.entries.Len()
+	}
+
+	/// Returns `true` if `key` has been cached.
+	pub fun Has(self, key: String) -> Bool {
+		self.entries.Has(key)
+	}
+
+	/// Looks up a previously cached symbol result.
+	pub fun Lookup(self, key: String) -> ?GfxCachedSymbol {
+		match self.entries.Get(key) {
+			.Some(entry) => .Some(*entry)
+			.None => .None
+		}
+	}
+
+	/// Stores a symbol lookup result under `key`.
+	pub fun Store(self, key: String, found: Bool, ptr: ?*ffi.CVoid) {
+		let entry = box GfxCachedSymbol{ found: found; ptr: ptr }
+		self.entries.Set(key, entry)
+	}
+
+	/// Clears all cached entries.
+	pub fun Clear(var self) {
+		self.entries = Map.New()
+	}
+}
+
 // --- Platform Dynamic Library Primitives ---
 
 @When(BuildTarget.OS == .Windows)

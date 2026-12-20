@@ -431,6 +431,7 @@ pub struct GlLoader {
 	procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]
 	libraryPath: String
 	closed: Bool
+	cache: ^GfxSymbolCache
 }
 
 /// Dynamically resolved OpenGL 4.6 function table covering buffers, VAOs, shaders, programs,
@@ -488,25 +489,26 @@ pub struct GlApi {
 }
 
 fun OpenGlFromCandidates(candidates: List[String]) -> GlLoader ! GfxError {
-	var tried = ""
+	let triedSb = StringBuilder.New()
 	var i: I64 = 0
 	for i < candidates.Len() {
 		let cand = candidates[i]
-		if tried.Len() > 0 {
-			tried = tried + ", "
+		if triedSb.Len() > 0 {
+			triedSb.Append(", ")
 		}
-		tried = tried + cand
+		triedSb.Append(cand)
 		if let .Some(handle) = DynOpen(cand) {
 			return .Ok(GlLoader{
 				handle: .Some(handle)
 				procCallback: .None
 				libraryPath: cand
 				closed: false
+				cache: box GfxSymbolCache.New()
 			})
 		}
 		i += 1
 	}
-	.Err(GfxError.LibraryNotFound("unable to load OpenGL shared library (tried: " + tried + "); set LIN_OPENGL_LIB or supply a getProcAddress callback"))
+	.Err(GfxError.LibraryNotFound("unable to load OpenGL shared library (tried: " + triedSb.Build() + "); set LIN_OPENGL_LIB or supply a getProcAddress callback"))
 }
 
 def GlLoader {
@@ -535,6 +537,7 @@ def GlLoader {
 				procCallback: .Some(cb)
 				libraryPath: "<callback>"
 				closed: false
+				cache: box GfxSymbolCache.New()
 			})
 		}
 	}
@@ -545,23 +548,43 @@ def GlLoader {
 		self.libraryPath
 	}
 
-	/// Looks up an OpenGL symbol by name using the user callback (if set) or the dynamic library handle.
+	/// Looks up an OpenGL symbol by name using the user callback (if set) or the dynamic library handle,
+	/// caching both successful and missing symbol lookups.
 
 	pub fun GetProcAddress(self, name: String) -> ?*ffi.CVoid {
 		if self.closed || TrimAscii(name).Len() == 0 { return .None }
+		match self.cache.Lookup(name) {
+			.Some(entry) => return entry.ptr
+			.None => {}
+		}
+		var resolved: ?*ffi.CVoid = .None
 		if let .Some(cb) = self.procCallback {
 			let cname = unsafe ffi.ToCString(name)
 			defer {
 				unsafe ffi.Free(cname as *ffi.CVoid)
 			}
-			if let .Some(ptr) = unsafe cb(cname) {
-				return .Some(ptr)
+			resolved = unsafe cb(cname)
+		}
+		if resolved == .None {
+			if let .Some(h) = self.handle {
+				resolved = DynSym(h, name)
 			}
 		}
-		if let .Some(h) = self.handle {
-			return DynSym(h, name)
-		}
-		.None
+		let found = resolved != .None
+		self.cache.Store(name, found, resolved)
+		resolved
+	}
+
+	/// Returns the number of cached symbol lookups for this loader.
+
+	pub fun SymbolCacheLen(self) -> I64 {
+		self.cache.Len()
+	}
+
+	/// Clears the loader's symbol lookup cache.
+
+	pub fun ClearSymbolCache(self) {
+		self.cache.Clear()
 	}
 
 	/// Resolves OpenGL 4.6 symbols into a `GlApi` table.
@@ -709,6 +732,7 @@ def GlLoader {
 
 	pub fun Close(var self) {
 		if self.closed { return }
+		self.cache.Clear()
 		if let .Some(h) = self.handle {
 			DynClose(h)
 		}

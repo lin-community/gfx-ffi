@@ -310,4 +310,104 @@ fun TestDynamicLibraryCandidatesAndGracefulErrors(t: ^testing.Test) {
 		.Ok(_) => t.Assert(false)
 		.Err(e) => t.Assert(e.kind == .SymbolNotFound)
 	}
+
+	// GF-1: repeated symbol lookups hit cache instead of re-invoking callback
+	let beforeLen = loader.SymbolCacheLen()
+	t.Assert(beforeLen > 0)
+	loader.ClearSymbolCache()
+	t.Equal(loader.SymbolCacheLen(), 0)
+	let miss1 = loader.GetProcAddress("glViewport")
+	let miss2 = loader.GetProcAddress("glViewport")
+	t.Assert(miss1 == .None && miss2 == .None)
+	t.Equal(loader.SymbolCacheLen(), 1)
+	loader.ClearSymbolCache()
+	t.Equal(loader.SymbolCacheLen(), 0)
+
+	// GfxSymbolCache hit/miss/clear semantics
+	var cache = GfxSymbolCache.New()
+	t.Equal(cache.Len(), 0)
+	cache.Store("symA", true, .None)
+	cache.Store("symB", false, .None)
+	t.Equal(cache.Len(), 2)
+	t.Assert(cache.Has("symA"))
+	t.Assert(cache.Has("symB"))
+	match cache.Lookup("symA") {
+		.Some(e) => t.Assert(e.found)
+		.None => t.Assert(false)
+	}
+	match cache.Lookup("symB") {
+		.Some(e) => t.Assert(!e.found)
+		.None => t.Assert(false)
+	}
+	cache.Clear()
+	t.Equal(cache.Len(), 0)
+	t.Assert(!cache.Has("symA"))
+}
+
+@Test
+fun TestVulkanStructInitHelpersAndCacheDefaults(t: ^testing.Test) {
+	// GF-2: reusable Vulkan struct initialization helpers
+	let off = VkOffset2D.New(12 as I32, -4 as I32)
+	t.Assert(off.x == 12 as I32 && off.y == -4 as I32)
+
+	let ext = VkExtent2D.New(1280u32, 720u32)
+	t.Assert(ext.width == 1280u32 && ext.height == 720u32)
+
+	let ext3 = VkExtent3D.New(64u32, 32u32, 4u32)
+	t.Assert(ext3.width == 64u32 && ext3.depth == 4u32)
+
+	let rect = VkRect2D.New(8 as I32, 16 as I32, 320u32, 240u32)
+	t.Assert(rect.offset.x == 8 as I32 && rect.offset.y == 16 as I32)
+	t.Assert(rect.extent.width == 320u32 && rect.extent.height == 240u32)
+
+	let vp = VkViewport.New(0.0 as F32, 0.0 as F32, 800.0 as F32, 600.0 as F32)
+	t.Assert(NearEq(vp.width as F64, 800.0, 1e-4))
+	t.Assert(NearEq(vp.maxDepth as F64, 1.0, 1e-5))
+
+	let clr = VkClearColorValue.New(0.25 as F32, 0.5 as F32, 0.75 as F32, 1.0 as F32)
+	t.Assert(NearEq(clr.g as F64, 0.5, 1e-5))
+
+	let app = VkApplicationInfo.New(.None, .None, VK_MAKE_API_VERSION(0u32, 1u32, 0u32, 0u32), VK_MAKE_API_VERSION(0u32, 2u32, 3u32, 0u32), VK_API_VERSION_1_3)
+	t.Assert(app.sType == VK_STRUCTURE_TYPE_APPLICATION_INFO)
+	t.Assert(app.apiVersion == VK_API_VERSION_1_3)
+	t.Assert(app.applicationVersion == VK_API_VERSION_1_0)
+
+	let inst = VkInstanceCreateInfo.New(.None)
+	t.Assert(inst.sType == VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO)
+	t.Assert(inst.pApplicationInfo == .None)
+	t.Assert(inst.enabledExtensionCount == 0u32)
+
+	let usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
+	let buf = VkBufferCreateInfo.New(2048u64, usage)
+	t.Assert(buf.sType == VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO)
+	t.Assert(buf.size == 2048u64)
+	t.Assert(buf.usage == usage)
+	t.Assert(buf.sharingMode == VK_SHARING_MODE_EXCLUSIVE)
+
+	let sub = VkSubmitInfo.New(.None, 1u32, .None, 0u32)
+	t.Assert(sub.sType == VK_STRUCTURE_TYPE_SUBMIT_INFO)
+	t.Assert(sub.commandBufferCount == 1u32)
+	t.Assert(sub.signalSemaphoreCount == 0u32)
+
+	// VkEntry closed-state methods guard cleanly
+	match VkEntry.LoadFrom("/nonexistent/lin-gfx-ffi/vk_missing.dylib") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .LibraryNotFound)
+			t.Assert(e.message.Len() > 0)
+		}
+	}
+	let cb: ffi.CFunc[(*U8) -> ?*ffi.CVoid] = ffi.CFunc.Of(StubNullProc)
+	let glLoader = match GlLoader.FromProcAddress(.Some(cb)) {
+		.Ok(l) => l
+		.Err(_) => {
+			t.Assert(false)
+			return
+		}
+	}
+	match glLoader.LoadApi() {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .SymbolNotFound)
+	}
+	t.Assert(glLoader.SymbolCacheLen() > 0)
 }
