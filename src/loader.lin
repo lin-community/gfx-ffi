@@ -1,0 +1,214 @@
+//! Cross-platform `std.ffi` dynamic shared-library loader for Vulkan 1.3 and OpenGL 4.6.
+
+import std.ffi
+import std.os
+
+// --- Platform Dynamic Library Primitives ---
+
+@When(BuildTarget.OS == .Windows)
+@Extern("LoadLibraryA", lib: "kernel32")
+fun win_load_library(name: *U8) -> ?*ffi.CVoid
+
+@When(BuildTarget.OS == .Windows)
+@Extern("GetProcAddress", lib: "kernel32")
+fun win_get_proc_address(handle: *ffi.CVoid, name: *U8) -> ?*ffi.CVoid
+
+@When(BuildTarget.OS == .Windows)
+@Extern("FreeLibrary", lib: "kernel32")
+fun win_free_library(handle: *ffi.CVoid) -> I32
+
+@When(BuildTarget.IS_UNIX)
+@Extern("dlopen", lib: "dl")
+fun unix_dlopen(name: *U8, flags: I32) -> ?*ffi.CVoid
+
+@When(BuildTarget.IS_UNIX)
+@Extern("dlsym", lib: "dl")
+fun unix_dlsym(handle: *ffi.CVoid, name: *U8) -> ?*ffi.CVoid
+
+@When(BuildTarget.IS_UNIX)
+@Extern("dlclose", lib: "dl")
+fun unix_dlclose(handle: *ffi.CVoid) -> I32
+
+@When(BuildTarget.OS == .Windows)
+fun DynOpen(path: String) -> ?*ffi.CVoid {
+	let cpath = unsafe ffi.ToCString(path)
+	defer {
+		unsafe ffi.Free(cpath as *ffi.CVoid)
+	}
+	unsafe win_load_library(cpath)
+}
+
+@When(BuildTarget.IS_UNIX)
+fun DynOpen(path: String) -> ?*ffi.CVoid {
+	let cpath = unsafe ffi.ToCString(path)
+	defer {
+		unsafe ffi.Free(cpath as *ffi.CVoid)
+	}
+	// RTLD_LAZY = 1 across macOS, Linux, and BSDs.
+	unsafe unix_dlopen(cpath, 1)
+}
+
+@When(BuildTarget.OS != .Windows && !BuildTarget.IS_UNIX)
+fun DynOpen(path: String) -> ?*ffi.CVoid {
+	_ = path
+	.None
+}
+
+@When(BuildTarget.OS == .Windows)
+fun DynSym(handle: *ffi.CVoid, name: String) -> ?*ffi.CVoid {
+	let cname = unsafe ffi.ToCString(name)
+	defer {
+		unsafe ffi.Free(cname as *ffi.CVoid)
+	}
+	unsafe win_get_proc_address(handle, cname)
+}
+
+@When(BuildTarget.IS_UNIX)
+fun DynSym(handle: *ffi.CVoid, name: String) -> ?*ffi.CVoid {
+	let cname = unsafe ffi.ToCString(name)
+	defer {
+		unsafe ffi.Free(cname as *ffi.CVoid)
+	}
+	unsafe unix_dlsym(handle, cname)
+}
+
+@When(BuildTarget.OS != .Windows && !BuildTarget.IS_UNIX)
+fun DynSym(handle: *ffi.CVoid, name: String) -> ?*ffi.CVoid {
+	_ = handle
+	_ = name
+	.None
+}
+
+@When(BuildTarget.OS == .Windows)
+fun DynClose(handle: *ffi.CVoid) {
+	_ = unsafe win_free_library(handle)
+}
+
+@When(BuildTarget.IS_UNIX)
+fun DynClose(handle: *ffi.CVoid) {
+	_ = unsafe unix_dlclose(handle)
+}
+
+@When(BuildTarget.OS != .Windows && !BuildTarget.IS_UNIX)
+fun DynClose(handle: *ffi.CVoid) {
+	_ = handle
+}
+
+/// Returns the normalized host OS identifier (`"windows"`, `"macos"`, or `"linux"`).
+@When(BuildTarget.OS == .Windows)
+pub fun HostOsName() -> String {
+	"windows"
+}
+
+@When(BuildTarget.OS == .MacOS)
+pub fun HostOsName() -> String {
+	"macos"
+}
+
+@When(BuildTarget.OS != .Windows && BuildTarget.OS != .MacOS)
+pub fun HostOsName() -> String {
+	"linux"
+}
+
+fun TrimAscii(s: String) -> String {
+	let n = s.Len()
+	var start: I64 = 0
+	for start < n {
+		let b = s.ByteAt(start)
+		if b == b' ' || b == b'\t' || b == b'\r' || b == b'\n' {
+			start += 1
+		} else {
+			break
+		}
+	}
+	var end = n
+	for end > start {
+		let b = s.ByteAt(end - 1)
+		if b == b' ' || b == b'\t' || b == b'\r' || b == b'\n' {
+			end -= 1
+		} else {
+			break
+		}
+	}
+	s.Slice(start, end)
+}
+
+fun AppendUniqueNonEmpty(list: List[String], item: String) {
+	let t = TrimAscii(item)
+	if t.Len() == 0 { return }
+	for existing in list {
+		if existing == t { return }
+	}
+	list.Push(t)
+}
+
+/// Resolves ordered Vulkan shared library search candidates for `osName`.
+/// Honors explicit `overridePath` first, then `envPath` (`LIN_VULKAN_LIB`), then standard OS library names.
+pub fun ResolveVulkanLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String] {
+	let out: List[String] = []
+	AppendUniqueNonEmpty(out, overridePath)
+	AppendUniqueNonEmpty(out, envPath)
+	if osName == "windows" {
+		AppendUniqueNonEmpty(out, "vulkan-1.dll")
+	} else if osName == "macos" {
+		AppendUniqueNonEmpty(out, "libvulkan.1.dylib")
+		AppendUniqueNonEmpty(out, "libvulkan.dylib")
+		AppendUniqueNonEmpty(out, "libMoltenVK.dylib")
+		AppendUniqueNonEmpty(out, "/usr/local/lib/libvulkan.1.dylib")
+		AppendUniqueNonEmpty(out, "/opt/homebrew/lib/libvulkan.1.dylib")
+		AppendUniqueNonEmpty(out, "/opt/homebrew/lib/libMoltenVK.dylib")
+	} else {
+		AppendUniqueNonEmpty(out, "libvulkan.so.1")
+		AppendUniqueNonEmpty(out, "libvulkan.so")
+		AppendUniqueNonEmpty(out, "/usr/lib/libvulkan.so.1")
+		AppendUniqueNonEmpty(out, "/usr/local/lib/libvulkan.so.1")
+	}
+	out
+}
+
+/// Resolves ordered OpenGL shared library search candidates for `osName`.
+/// Honors explicit `overridePath` first, then `envPath` (`LIN_OPENGL_LIB`), then standard OS library names.
+pub fun ResolveOpenGlLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String] {
+	let out: List[String] = []
+	AppendUniqueNonEmpty(out, overridePath)
+	AppendUniqueNonEmpty(out, envPath)
+	if osName == "windows" {
+		AppendUniqueNonEmpty(out, "opengl32.dll")
+	} else if osName == "macos" {
+		AppendUniqueNonEmpty(out, "/System/Library/Frameworks/OpenGL.framework/OpenGL")
+		AppendUniqueNonEmpty(out, "/System/Library/Frameworks/OpenGL.framework/Versions/Current/OpenGL")
+		AppendUniqueNonEmpty(out, "libGL.dylib")
+	} else {
+		AppendUniqueNonEmpty(out, "libGL.so.1")
+		AppendUniqueNonEmpty(out, "libGL.so")
+		AppendUniqueNonEmpty(out, "libOpenGL.so.0")
+	}
+	out
+}
+
+/// Returns candidate Vulkan shared library paths for the current host,
+/// honoring `overridePath` and the `LIN_VULKAN_LIB` environment variable.
+pub fun CandidateVulkanLibraryPaths(overridePath: String) -> List[String] {
+	let envPath = match os.LookupEnv("LIN_VULKAN_LIB") {
+		.Some(v) => v
+		.None => ""
+	}
+	ResolveVulkanLibraryCandidates(overridePath, envPath, HostOsName())
+}
+
+/// Returns candidate OpenGL shared library paths for the current host,
+/// honoring `overridePath` and the `LIN_OPENGL_LIB` environment variable.
+pub fun CandidateOpenGlLibraryPaths(overridePath: String) -> List[String] {
+	let envPath = match os.LookupEnv("LIN_OPENGL_LIB") {
+		.Some(v) => v
+		.None => ""
+	}
+	ResolveOpenGlLibraryCandidates(overridePath, envPath, HostOsName())
+}
+
+fun RequireNativeSymbol(handle: *ffi.CVoid, name: String) -> *ffi.CVoid ! GfxError {
+	match DynSym(handle, name) {
+		.Some(ptr) => .Ok(ptr)
+		.None => .Err(GfxError.SymbolNotFound("missing native symbol: " + name))
+	}
+}

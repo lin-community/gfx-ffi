@@ -1,0 +1,81 @@
+//! Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `std.ffi` bindings.
+
+/// Classification of errors returned by `gfx-ffi`.
+pub enum GfxErrorKind {
+	/// Required native graphics shared library (`vulkan` or `opengl`) could not be found or opened.
+	LibraryNotFound
+	/// Loaded library or proc loader is missing an expected C ABI symbol.
+	SymbolNotFound
+	/// Caller supplied an invalid argument, handle, or layout configuration.
+	InvalidArgument
+	/// Caller passed a null procedure loader callback or uninitialized loader.
+	NullLoader
+	/// A Vulkan API call returned a negative/error `VkResult` code.
+	VulkanError
+	/// An OpenGL API call reported a non-zero `GLenum` error code.
+	GlError
+	/// Operation is unsupported on the current target platform.
+	UnsupportedPlatform
+}
+
+def GfxErrorKind: ToString {
+	pub fun ToString(self) -> String {
+		match self {
+			.LibraryNotFound => "library not found"
+			.SymbolNotFound => "symbol not found"
+			.InvalidArgument => "invalid argument"
+			.NullLoader => "null loader"
+			.VulkanError => "vulkan error"
+			.GlError => "opengl error"
+			.UnsupportedPlatform => "unsupported platform"
+		}
+	}
+}
+
+/// Structured error returned by `gfx-ffi` Vulkan and OpenGL APIs.
+pub struct GfxError {
+	pub kind: GfxErrorKind
+	pub code: I32 = 0 as I32
+	pub message: String
+}
+
+def GfxError {
+	pub fun New(kind: GfxErrorKind, message: String) -> GfxError {
+		GfxError{ kind: kind; code: 0 as I32; message: message }
+	}
+
+	pub fun LibraryNotFound(message: String) -> GfxError {
+		GfxError{ kind: .LibraryNotFound; code: 0 as I32; message: message }
+	}
+
+	pub fun SymbolNotFound(message: String) -> GfxError {
+		GfxError{ kind: .SymbolNotFound; code: 0 as I32; message: message }
+	}
+
+	pub fun InvalidArgument(message: String) -> GfxError {
+		GfxError{ kind: .InvalidArgument; code: 0 as I32; message: message }
+	}
+
+	pub fun NullLoader(message: String) -> GfxError {
+		GfxError{ kind: .NullLoader; code: 0 as I32; message: message }
+	}
+
+	pub fun VulkanError(code: I32, message: String) -> GfxError {
+		GfxError{ kind: .VulkanError; code: code; message: message }
+	}
+
+	pub fun GlError(code: U32, message: String) -> GfxError {
+		GfxError{ kind: .GlError; code: code as I32; message: message }
+	}
+
+	pub fun UnsupportedPlatform(message: String) -> GfxError {
+		GfxError{ kind: .UnsupportedPlatform; code: 0 as I32; message: message }
+	}
+}
+
+def GfxError: ToString {
+	pub fun ToString(self) -> String {
+		if self.message.Len() == 0 { return self.kind.ToString() }
+		self.message
+	}
+}

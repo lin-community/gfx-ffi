@@ -1,0 +1,313 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.math
+import std.ffi
+import std.testing
+
+fun NearEq(a: F64, b: F64, eps: F64) -> Bool {
+	math.Abs(a - b) <= eps
+}
+
+fun ListHasStr(list: List[String], target: String) -> Bool {
+	for item in list {
+		if item == target { return true }
+	}
+	false
+}
+
+fun StubNullProc(_name: *U8) -> ?*ffi.CVoid {
+	.None
+}
+
+@Test
+fun TestVulkanApiVersionEncodingAndDecoding(t: ^testing.Test) {
+	t.Assert(VK_MAKE_API_VERSION(0u32, 1u32, 0u32, 0u32) == VK_API_VERSION_1_0)
+	t.Assert(VK_MAKE_API_VERSION(0u32, 1u32, 1u32, 0u32) == VK_API_VERSION_1_1)
+	t.Assert(VK_MAKE_API_VERSION(0u32, 1u32, 2u32, 0u32) == VK_API_VERSION_1_2)
+	t.Assert(VK_MAKE_API_VERSION(0u32, 1u32, 3u32, 0u32) == VK_API_VERSION_1_3)
+
+	let v13 = VK_MAKE_API_VERSION(0u32, 1u32, 3u32, 275u32)
+	t.Assert(VK_API_VERSION_VARIANT(v13) == 0u32)
+	t.Assert(VK_API_VERSION_MAJOR(v13) == 1u32)
+	t.Assert(VK_API_VERSION_MINOR(v13) == 3u32)
+	t.Assert(VK_API_VERSION_PATCH(v13) == 275u32)
+	t.Equal(VkFormatApiVersion(v13), "1.3.275")
+
+	let vCustom = VK_MAKE_API_VERSION(2u32, 1u32, 4u32, 12u32)
+	t.Assert(VK_API_VERSION_VARIANT(vCustom) == 2u32)
+	t.Assert(VK_API_VERSION_MAJOR(vCustom) == 1u32)
+	t.Assert(VK_API_VERSION_MINOR(vCustom) == 4u32)
+	t.Assert(VK_API_VERSION_PATCH(vCustom) == 12u32)
+	t.Equal(VkFormatApiVersion(vCustom), "v2:1.4.12")
+}
+
+@Test
+fun TestVulkanReprCStructLayoutsAndFlags(t: ^testing.Test) {
+	let ptrSz = SizeOf[USize]()
+
+	// Exact fixed C ABI sizes
+	t.Equal(SizeOf[VkOffset2D](), 8)
+	t.Equal(SizeOf[VkExtent2D](), 8)
+	t.Equal(SizeOf[VkExtent3D](), 12)
+	t.Equal(SizeOf[VkRect2D](), 16)
+	t.Equal(SizeOf[VkViewport](), 24)
+	t.Equal(SizeOf[VkClearColorValue](), 16)
+	t.Assert(SizeOf[VkApplicationInfo]() >= 4 * 4 + 3 * ptrSz)
+	t.Assert(SizeOf[VkInstanceCreateInfo]() >= 4 * 4 + 4 * ptrSz)
+	t.Assert(SizeOf[VkBufferCreateInfo]() >= 5 * 4 + 8 + 2 * ptrSz)
+	t.Assert(SizeOf[VkSubmitInfo]() >= 4 * 4 + 5 * ptrSz)
+
+	// Struct defaults & field assignment
+	let app = VkApplicationInfo{}
+	t.Assert(app.sType == VK_STRUCTURE_TYPE_APPLICATION_INFO)
+	t.Assert(app.apiVersion == VK_API_VERSION_1_3)
+	t.Assert(app.pNext == .None)
+
+	let inst = VkInstanceCreateInfo{ flags: VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR }
+	t.Assert(inst.sType == VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO)
+	t.Assert(inst.flags == 1u32)
+
+	let usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+	t.Assert(usage & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT != 0u32)
+	t.Assert(usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT != 0u32)
+	t.Assert(usage & VK_BUFFER_USAGE_INDEX_BUFFER_BIT == 0u32)
+
+	let buf = VkBufferCreateInfo{ size: 4096u64; usage: usage; sharingMode: VK_SHARING_MODE_EXCLUSIVE }
+	t.Assert(buf.sType == VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO)
+	t.Assert(buf.size == 4096u64)
+	t.Assert(buf.usage == usage)
+
+	let stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+	t.Assert(stages == 0x11u32)
+	t.Assert(VK_SHADER_STAGE_ALL_GRAPHICS & VK_SHADER_STAGE_VERTEX_BIT != 0u32)
+	t.Assert(VK_SHADER_STAGE_ALL_GRAPHICS & VK_SHADER_STAGE_COMPUTE_BIT == 0u32)
+
+	let vp = VkViewport{
+		x: 0.0 as F32
+		y: 0.0 as F32
+		width: 1920.0 as F32
+		height: 1080.0 as F32
+		minDepth: 0.0 as F32
+		maxDepth: 1.0 as F32
+	}
+	t.Assert(NearEq(vp.width as F64, 1920.0, 1e-4))
+	t.Assert(NearEq(vp.maxDepth as F64, 1.0, 1e-4))
+
+	let rect = VkRect2D{
+		offset: VkOffset2D{ x: 10 as I32; y: 20 as I32 }
+		extent: VkExtent2D{ width: 800u32; height: 600u32 }
+	}
+	t.Assert(rect.offset.x == 10 as I32)
+	t.Assert(rect.extent.height == 600u32)
+
+	let clear = VkClearColorValue{
+		r: 0.1 as F32
+		g: 0.2 as F32
+		b: 0.3 as F32
+		a: 1.0 as F32
+	}
+	t.Assert(NearEq(clear.a as F64, 1.0, 1e-5))
+
+	let submit = VkSubmitInfo{}
+	t.Assert(submit.sType == VK_STRUCTURE_TYPE_SUBMIT_INFO)
+	t.Assert(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST == 3u32)
+	t.Assert(VK_FORMAT_R8G8B8A8_SRGB == 43 as I32)
+}
+
+@Test
+fun TestErrorStringsAndCanonicalConstants(t: ^testing.Test) {
+	t.Assert(VkIsSuccess(VK_SUCCESS))
+	t.Assert(VkIsSuccess(VK_SUBOPTIMAL_KHR))
+	t.Assert(!VkIsSuccess(VK_ERROR_DEVICE_LOST))
+	t.Assert(!VkIsSuccess(VK_ERROR_OUT_OF_DATE_KHR))
+
+	t.Equal(VkResultToString(VK_SUCCESS), "VK_SUCCESS")
+	t.Equal(VkResultToString(VK_ERROR_OUT_OF_HOST_MEMORY), "VK_ERROR_OUT_OF_HOST_MEMORY")
+	t.Equal(VkResultToString(VK_ERROR_DEVICE_LOST), "VK_ERROR_DEVICE_LOST")
+	t.Equal(VkResultToString(VK_ERROR_INCOMPATIBLE_DRIVER), "VK_ERROR_INCOMPATIBLE_DRIVER")
+	t.Equal(VkResultToString(VK_ERROR_OUT_OF_DATE_KHR), "VK_ERROR_OUT_OF_DATE_KHR")
+	t.Equal(VkResultToString(-999 as I32), "VK_RESULT(-999)")
+
+	t.Equal(GlErrorToString(GL_NO_ERROR), "GL_NO_ERROR")
+	t.Equal(GlErrorToString(GL_INVALID_ENUM), "GL_INVALID_ENUM")
+	t.Equal(GlErrorToString(GL_INVALID_VALUE), "GL_INVALID_VALUE")
+	t.Equal(GlErrorToString(GL_INVALID_OPERATION), "GL_INVALID_OPERATION")
+	t.Equal(GlErrorToString(GL_OUT_OF_MEMORY), "GL_OUT_OF_MEMORY")
+	t.Equal(GlErrorToString(GL_INVALID_FRAMEBUFFER_OPERATION), "GL_INVALID_FRAMEBUFFER_OPERATION")
+	t.Equal(GlErrorToString(0x9999u32), "GL_ERROR(39321)")
+
+	// Canonical GL enum values & clear mask bitmasking
+	t.Assert(GL_TRIANGLES == 0x0004u32)
+	t.Assert(GL_ARRAY_BUFFER == 0x8892u32)
+	t.Assert(GL_STATIC_DRAW == 0x88E4u32)
+	t.Assert(GL_VERTEX_SHADER == 0x8B31u32)
+	t.Assert(GL_FRAGMENT_SHADER == 0x8B30u32)
+	t.Assert(GL_RGBA == 0x1908u32)
+	t.Assert(GL_FLOAT == 0x1406u32)
+	let clearMask = GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT
+	t.Assert(clearMask == 0x4100u32)
+
+	let err1 = GfxError.LibraryNotFound("no vulkan")
+	t.Equal(err1.kind.ToString(), "library not found")
+	t.Equal(err1.ToString(), "no vulkan")
+	let err2 = GfxError.NullLoader("")
+	t.Equal(err2.ToString(), "null loader")
+	let err3 = GfxError.VulkanError(VK_ERROR_DEVICE_LOST, "lost")
+	t.Assert(err3.code == VK_ERROR_DEVICE_LOST)
+	t.Equal(err3.kind.ToString(), "vulkan error")
+	let err4 = GfxError.GlError(GL_INVALID_OPERATION, "bad op")
+	t.Equal(err4.kind.ToString(), "opengl error")
+}
+
+@Test
+fun TestVertexLayoutStrideOffsetsAndMat4Math(t: ^testing.Test) {
+	var layout = VertexLayout.New()
+	layout = layout.Push(0u32, "aPos", .Vec3)
+	layout = layout.Push(1u32, "aUv", .Vec2)
+	layout = layout.Push(2u32, "aColor", .UByte4Norm)
+	layout = layout.Push(3u32, "aJoint", .UInt)
+
+	t.Equal(layout.AttributeCount(), 4)
+	t.Equal(layout.Stride(), 28) // 12 + 8 + 4 + 4
+	t.Equal(layout.attributes[0].offset, 0)
+	t.Equal(layout.attributes[1].offset, 12)
+	t.Equal(layout.attributes[2].offset, 20)
+	t.Equal(layout.attributes[3].offset, 24)
+
+	t.Assert(layout.attributes[0].format.ComponentCount() == 3 as I32)
+	t.Assert(layout.attributes[0].format.GlType() == GL_FLOAT)
+	t.Assert(!layout.attributes[0].format.IsNormalized())
+	t.Assert(layout.attributes[0].format.VkFormat() == VK_FORMAT_R32G32B32_SFLOAT)
+
+	t.Assert(layout.attributes[2].format.ComponentCount() == 4 as I32)
+	t.Assert(layout.attributes[2].format.GlType() == GL_UNSIGNED_BYTE)
+	t.Assert(layout.attributes[2].format.IsNormalized())
+	t.Assert(layout.attributes[2].format.VkFormat() == VK_FORMAT_R8G8B8A8_UNORM)
+
+	layout = layout.Pad(4)
+	t.Equal(layout.Stride(), 32)
+
+	// Mat4 size & math
+	t.Equal(SizeOf[Mat4](), 64)
+	t.Equal(SizeOf[Vec3F32](), 12)
+
+	let id = Mat4.Identity()
+	let p = Vec3F32.New(2.0 as F32, 3.0 as F32, -5.0 as F32)
+	let pid = id.TransformPoint(p)
+	t.Assert(NearEq(pid.x as F64, 2.0, 1e-5))
+	t.Assert(NearEq(pid.y as F64, 3.0, 1e-5))
+	t.Assert(NearEq(pid.z as F64, -5.0, 1e-5))
+
+	// Translation * Scale: scale first, then translate
+	let tr = Mat4.Translation(10.0 as F32, -4.0 as F32, 2.0 as F32)
+	let sc = Mat4.Scale(2.0 as F32, 3.0 as F32, 1.0 as F32)
+	let m = tr.Mul(sc)
+	let pm = m.TransformPoint(Vec3F32.New(1.0 as F32, 2.0 as F32, 3.0 as F32))
+	t.Assert(NearEq(pm.x as F64, 12.0, 1e-5))
+	t.Assert(NearEq(pm.y as F64, 2.0, 1e-5))
+	t.Assert(NearEq(pm.z as F64, 5.0, 1e-5))
+
+	// RotationZ by 90 degrees maps (1, 0, 0) -> (0, 1, 0)
+	let rot90 = Mat4.RotationZ(math.PI * 0.5)
+	let pr = rot90.TransformPoint(Vec3F32.New(1.0 as F32, 0.0 as F32, 0.0 as F32))
+	t.Assert(NearEq(pr.x as F64, 0.0, 1e-5))
+	t.Assert(NearEq(pr.y as F64, 1.0, 1e-5))
+
+	// Transpose checks
+	let trT = tr.Transpose()
+	t.Assert(NearEq(trT.Get(0, 3) as F64, 10.0, 1e-5))
+	t.Assert(NearEq(trT.Get(1, 3) as F64, -4.0, 1e-5))
+
+	// Perspective & Ortho sanity
+	let persp = Mat4.Perspective(math.PI * 0.5, 16.0 as F32 / 9.0 as F32, 0.1 as F32, 100.0 as F32)
+	t.Assert(NearEq(persp.Get(2, 3) as F64, -1.0, 1e-5))
+	let ortho = Mat4.Ortho(-1.0 as F32, 1.0 as F32, -1.0 as F32, 1.0 as F32, -1.0 as F32, 1.0 as F32)
+	t.Assert(NearEq(ortho.Get(0, 0) as F64, 1.0, 1e-5))
+	t.Assert(NearEq(ortho.Get(1, 1) as F64, 1.0, 1e-5))
+}
+
+@Test
+fun TestDynamicLibraryCandidatesAndGracefulErrors(t: ^testing.Test) {
+	// Candidate resolution ordering across platforms
+	let macVk = ResolveVulkanLibraryCandidates("/custom/vk.dylib", "/env/vk.dylib", "macos")
+	t.Equal(macVk[0], "/custom/vk.dylib")
+	t.Equal(macVk[1], "/env/vk.dylib")
+	t.Equal(macVk[2], "libvulkan.1.dylib")
+	t.Assert(ListHasStr(macVk, "libMoltenVK.dylib"))
+
+	let linVk = ResolveVulkanLibraryCandidates("", "", "linux")
+	t.Equal(linVk[0], "libvulkan.so.1")
+
+	let winVk = ResolveVulkanLibraryCandidates("", "", "windows")
+	t.Equal(winVk[0], "vulkan-1.dll")
+
+	let macGl = ResolveOpenGlLibraryCandidates("", "/env/gl.dylib", "macos")
+	t.Equal(macGl[0], "/env/gl.dylib")
+	t.Equal(macGl[1], "/System/Library/Frameworks/OpenGL.framework/OpenGL")
+
+	let linGl = ResolveOpenGlLibraryCandidates("", "", "linux")
+	t.Equal(linGl[0], "libGL.so.1")
+
+	let winGl = ResolveOpenGlLibraryCandidates("", "", "windows")
+	t.Equal(winGl[0], "opengl32.dll")
+
+	// Missing Vulkan & OpenGL shared libraries return .LibraryNotFound gracefully
+	match VkEntry.LoadFrom("/nonexistent/lin-gfx-ffi/libvulkan_missing.so") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .LibraryNotFound)
+			t.Assert(e.message.Contains("LIN_VULKAN_LIB"))
+		}
+	}
+
+	match GlLoader.OpenFrom("/nonexistent/lin-gfx-ffi/libGL_missing.so") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .LibraryNotFound)
+			t.Assert(e.message.Contains("LIN_OPENGL_LIB"))
+		}
+	}
+
+	// Empty paths return .InvalidArgument
+	match VkEntry.LoadFrom("  ") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+	match GlLoader.OpenFrom("") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+
+	// Null getProcAddress callback returns .NullLoader
+	match GlLoader.FromProcAddress(.None) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .NullLoader)
+	}
+
+	// Valid callback returning NULL for all procs returns .SymbolNotFound cleanly
+	let stubCb: ffi.CFunc[(*U8) -> ?*ffi.CVoid] = ffi.CFunc.Of(StubNullProc)
+	let loader = match GlLoader.FromProcAddress(.Some(stubCb)) {
+		.Ok(l) => l
+		.Err(_) => {
+			t.Assert(false)
+			return
+		}
+	}
+	t.Equal(loader.LibraryPath(), "<callback>")
+	t.Assert(loader.GetProcAddress("glViewport") == .None)
+	match loader.LoadApi() {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .SymbolNotFound)
+	}
+
+	// Calling methods on an empty GlApi returns .SymbolNotFound (never crashes)
+	let emptyApi = GlApi.Empty()
+	match emptyApi.Viewport(0 as I32, 0 as I32, 800 as I32, 600 as I32) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .SymbolNotFound)
+	}
+	match emptyApi.Clear(GL_COLOR_BUFFER_BIT) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .SymbolNotFound)
+	}
+}
