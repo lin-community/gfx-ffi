@@ -13,6 +13,7 @@ Cross-platform dynamic `std.ffi` bindings for **Vulkan 1.3** and **OpenGL 4.6** 
   - Canonical `VkResult`, `VkStructureType`, `VkFormat`, `VkBufferUsageFlags`, `VkShaderStageFlags`, and `VkPrimitiveTopology` constants.
   - `@ReprC` C ABI structs: `VkApplicationInfo`, `VkInstanceCreateInfo`, `VkBufferCreateInfo`, `VkViewport`, `VkRect2D`, `VkOffset2D`, `VkExtent2D`, `VkExtent3D`, `VkClearColorValue`, `VkSubmitInfo`.
   - Dynamic `VkEntry` loader (`vkGetInstanceProcAddr`, `vkEnumerateInstanceVersion`, `vkCreateInstance`, `vkDestroyInstance`, `vkEnumeratePhysicalDevices`).
+  - Safe lifecycle ownership: `VkEntry.Close()` invalidates all entry copies immediately and defers shared-library unload while live `VkInstance` handles remain; `VkInstance.Destroy()` is idempotent across copies and never calls a stale destroy pointer after unload.
 - **OpenGL 4.6 (`src/opengl.lin`)**:
   - Canonical OpenGL constants (buffers, shaders, textures, primitives, clear masks, error codes).
   - `GlLoader` supporting both OS library symbols and user-supplied `getProcAddress` callbacks (e.g. from GLFW or SDL3).

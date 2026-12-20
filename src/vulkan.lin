@@ -417,12 +417,28 @@ def VkSubmitInfo {
 
 // --- Dynamic Vulkan Entry Loader & Instance Handle ---
 
-/// Dynamically loaded Vulkan 1.3 global entry points.
-pub struct VkEntry {
+/// Shared lifecycle state owned by a `VkEntry` and all `VkInstance` handles it created.
+/// `entryClosed` blocks new entry operations immediately while `unloaded` tracks the
+/// actual `dlclose`/`FreeLibrary`; live instances defer unloading until they are destroyed.
+struct VkEntryLifecycle {
 	handle: *ffi.CVoid
 	ownsHandle: Bool
+	entryClosed: Bool
+	unloaded: Bool
+	liveInstances: I64
+}
+
+/// Shared mutable state for one native `VkInstance` handle so value copies remain idempotent.
+struct VkInstanceState {
+	handle: ?*ffi.CVoid
+	destroyed: Bool
+	registered: Bool
+}
+
+/// Dynamically loaded Vulkan 1.3 global entry points.
+pub struct VkEntry {
 	libraryPath: String
-	closed: Bool
+	lifecycle: ^VkEntryLifecycle
 	getInstanceProcAddr: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]
 	enumerateInstanceVersion: ?ffi.CFunc[(*U32) -> I32]
 	createInstance: ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
@@ -433,11 +449,11 @@ pub struct VkEntry {
 
 /// Handle to a created `VkInstance` with resolved instance-level commands.
 pub struct VkInstance {
-	handle: ?*ffi.CVoid
+	state: ^VkInstanceState
 	destroyFn: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
 	enumeratePhysicalDevicesFn: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]
-	destroyed: Bool
 	cache: ?^GfxSymbolCache
+	lifecycle: ^VkEntryLifecycle
 }
 
 fun VulkanInstanceCachePrefix(instance: *ffi.CVoid) -> String {
@@ -453,6 +469,32 @@ fun VulkanProcCacheKey(instance: ?*ffi.CVoid, name: String) -> String {
 
 fun UnsupportedVkCreateInstance(_info: *VkInstanceCreateInfo, _alloc: ?*ffi.CVoid, _out: *?*ffi.CVoid) -> I32 {
 	VK_ERROR_INITIALIZATION_FAILED
+}
+
+fun NullVkGetInstanceProcAddr(_instance: ?*ffi.CVoid, _name: *U8) -> ?*ffi.CVoid {
+	.None
+}
+
+fun NewVkEntryLifecycle(handle: *ffi.CVoid, ownsHandle: Bool) -> ^VkEntryLifecycle {
+	box VkEntryLifecycle{
+		handle: handle
+		ownsHandle: ownsHandle
+		entryClosed: false
+		unloaded: false
+		liveInstances: 0
+	}
+}
+
+fun MaybeUnloadVkEntry(lifecycle: ^VkEntryLifecycle) {
+	if !lifecycle.entryClosed || lifecycle.liveInstances > 0 || lifecycle.unloaded {
+		return
+	}
+	lifecycle.unloaded = true
+	if lifecycle.ownsHandle {
+		DynClose(lifecycle.handle)
+	}
+	lifecycle.handle = 0 as USize as *ffi.CVoid
+	lifecycle.ownsHandle = false
 }
 
 fun LookupVkProc(getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid], instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
@@ -512,10 +554,8 @@ fun OpenVkEntryFromCandidates(candidates: List[String]) -> VkEntry ! GfxError {
 			}
 
 			return .Ok(VkEntry{
-				handle: handle
-				ownsHandle: true
 				libraryPath: cand
-				closed: false
+				lifecycle: NewVkEntryLifecycle(handle, true)
 				getInstanceProcAddr: getProc
 				enumerateInstanceVersion: optEnumVer
 				createInstance: pCreateInst as ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
@@ -562,10 +602,8 @@ def VkEntry {
 		match callback {
 			.None => .Err(GfxError.NullLoader("Vulkan getInstanceProcAddr callback must not be null"))
 			.Some(cb) => .Ok(VkEntry{
-				handle: 0 as USize as *ffi.CVoid
-				ownsHandle: false
 				libraryPath: "<callback>"
-				closed: false
+				lifecycle: NewVkEntryLifecycle(0 as USize as *ffi.CVoid, false)
 				getInstanceProcAddr: cb
 				enumerateInstanceVersion: .None
 				createInstance: ffi.CFunc.Of(UnsupportedVkCreateInstance)
@@ -582,11 +620,21 @@ def VkEntry {
 		self.libraryPath
 	}
 
+	/// Returns `true` after `Close` has been called (including on any value copy).
+	pub fun IsClosed(self) -> Bool {
+		self.lifecycle.entryClosed
+	}
+
+	/// Returns the number of live managed `VkInstance` handles created by this entry.
+	pub fun LiveInstanceCount(self) -> I64 {
+		self.lifecycle.liveInstances
+	}
+
 	/// Looks up a Vulkan global or instance-level command via `vkGetInstanceProcAddr`,
 	/// caching results per scope and per instance handle.
 
 	pub fun GetInstanceProcAddr(self, instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
-		if self.closed { return .None }
+		if self.lifecycle.entryClosed { return .None }
 		let cacheKey = VulkanProcCacheKey(instance, name)
 		match self.cache.Lookup(cacheKey) {
 			.Some(entry) => return entry.ptr
@@ -614,7 +662,7 @@ def VkEntry {
 	/// Per the Vulkan 1.1+ specification, returns `VK_API_VERSION_1_0` if `vkEnumerateInstanceVersion` is unavailable.
 
 	pub fun EnumerateInstanceVersion(self) -> U32 ! GfxError {
-		if self.closed {
+		if self.lifecycle.entryClosed {
 			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
 		}
 		match self.enumerateInstanceVersion {
@@ -633,7 +681,7 @@ def VkEntry {
 	/// Calls `vkCreateInstance` with `info` and returns a managed `VkInstance` wrapper.
 
 	pub fun CreateInstance(self, info: VkInstanceCreateInfo) -> VkInstance ! GfxError {
-		if self.closed {
+		if self.lifecycle.entryClosed {
 			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
 		}
 		let createFn = self.createInstance
@@ -657,12 +705,13 @@ def VkEntry {
 			enumDevFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32])
 		}
 
+		self.lifecycle.liveInstances += 1
 		.Ok(VkInstance{
-			handle: .Some(instPtr)
+			state: box VkInstanceState{ handle: .Some(instPtr); destroyed: false; registered: true }
 			destroyFn: destroyFn
 			enumeratePhysicalDevicesFn: enumDevFn
-			destroyed: false
 			cache: .Some(self.cache)
+			lifecycle: self.lifecycle
 		})
 	}
 
@@ -684,7 +733,7 @@ def VkEntry {
 	/// Calls `vkDestroyInstance` directly on a raw `VkInstance` pointer.
 
 	pub fun DestroyInstance(self, instance: *ffi.CVoid) {
-		if self.closed { return }
+		if self.lifecycle.entryClosed { return }
 		var fnOpt: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit] = self.destroyInstance
 		match self.GetInstanceProcAddr(.Some(instance), "vkDestroyInstance") {
 			.Some(p) => {
@@ -704,7 +753,7 @@ def VkEntry {
 	/// Calls `vkEnumeratePhysicalDevices` directly on a raw `VkInstance` pointer.
 
 	pub fun EnumeratePhysicalDevices(self, instance: *ffi.CVoid) -> List[*ffi.CVoid] ! GfxError {
-		if self.closed {
+		if self.lifecycle.entryClosed {
 			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
 		}
 		var optFn = self.enumeratePhysicalDevices
@@ -718,15 +767,23 @@ def VkEntry {
 		EnumeratePhysicalDevicesWithFn(fnPtr, instance)
 	}
 
-	/// Releases the underlying dynamic library handle.
+	/// Closes this entry and invalidates all value copies immediately.
+	///
+	/// Symbol lookup cache and entry-side function pointer slots are cleared, and no new
+	/// entry operations are allowed. The underlying shared library unload is deferred while
+	/// live `VkInstance` handles remain; each instance can still call `Destroy` safely, and the
+	/// last one triggers the actual `dlclose`/`FreeLibrary`. Repeated `Close` calls are no-ops.
 
 	pub fun Close(var self) {
-		if self.closed { return }
+		if self.lifecycle.entryClosed { return }
+		self.lifecycle.entryClosed = true
 		self.cache.Clear()
-		if self.ownsHandle {
-			DynClose(self.handle)
-		}
-		self.closed = true
+		self.destroyInstance = .None
+		self.enumeratePhysicalDevices = .None
+		self.enumerateInstanceVersion = .None
+		self.createInstance = ffi.CFunc.Of(UnsupportedVkCreateInstance)
+		self.getInstanceProcAddr = ffi.CFunc.Of(NullVkGetInstanceProcAddr)
+		MaybeUnloadVkEntry(self.lifecycle)
 	}
 }
 
@@ -760,19 +817,29 @@ fun EnumeratePhysicalDevicesWithFn(fnPtr: ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVo
 }
 
 def VkInstance {
-	/// Returns the underlying raw `VkInstance` pointer if still live.
+	/// Returns the underlying raw `VkInstance` pointer while this instance is live and its entry is open.
 	pub fun Handle(self) -> ?*ffi.CVoid {
-		if self.destroyed { return .None }
-		self.handle
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .None
+		}
+		self.state.handle
+	}
+
+	/// Returns `true` once `Destroy` has completed (including on any value copy).
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
 	}
 
 	/// Enumerates physical GPU device handles visible to this instance.
 
 	pub fun EnumeratePhysicalDevices(self) -> List[*ffi.CVoid] ! GfxError {
-		if self.destroyed {
+		if self.state.destroyed {
 			return .Err(GfxError.InvalidArgument("VkInstance has been destroyed"))
 		}
-		let inst = match self.handle {
+		if self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
+		}
+		let inst = match self.state.handle {
 			.Some(p) => p
 			.None => return .Err(GfxError.InvalidArgument("VkInstance handle is null"))
 		}
@@ -784,18 +851,37 @@ def VkInstance {
 	}
 
 	/// Destroys this `VkInstance` via `vkDestroyInstance`.
+	///
+	/// Idempotent and safe with respect to value copies: the underlying handle and destroyed
+	/// state are shared, so only the first `Destroy` invokes the native destroy function.
+	/// If the owning `VkEntry` was closed first, its loader stays alive until this call so the
+	/// stored destroy pointer remains valid; if the lifecycle was already unloaded, the native
+	/// call is skipped as a safe no-op. After `Destroy`, `Handle` returns `.None` and
+	/// `EnumeratePhysicalDevices` returns `GfxError.InvalidArgument`.
 
 	pub fun Destroy(var self) {
-		if self.destroyed { return }
-		if let .Some(inst) = self.handle {
-			if let .Some(fnPtr) = self.destroyFn {
-				unsafe fnPtr(.Some(inst), .None)
+		if self.state.destroyed { return }
+		let instOpt = self.state.handle
+		if let .Some(inst) = instOpt {
+			if !self.lifecycle.unloaded {
+				if let .Some(fnPtr) = self.destroyFn {
+					unsafe fnPtr(.Some(inst), .None)
+				}
 			}
 			if let .Some(c) = self.cache {
 				c.RemovePrefix(VulkanInstanceCachePrefix(inst))
 			}
 		}
-		self.handle = .None
-		self.destroyed = true
+		self.state.handle = .None
+		self.state.destroyed = true
+		self.destroyFn = .None
+		self.enumeratePhysicalDevicesFn = .None
+		if self.state.registered {
+			self.state.registered = false
+			if self.lifecycle.liveInstances > 0 {
+				self.lifecycle.liveInstances -= 1
+			}
+			MaybeUnloadVkEntry(self.lifecycle)
+		}
 	}
 }
