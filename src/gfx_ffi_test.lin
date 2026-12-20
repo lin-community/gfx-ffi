@@ -15,6 +15,26 @@ fun ListHasStr(list: List[String], target: String) -> Bool {
 	false
 }
 
+fun CStrEquals(cstr: *U8, target: String) -> Bool {
+	var i = 0
+	for i < target.Len() {
+		if unsafe { cstr[i] } != target.ByteAt(i) { return false }
+		i += 1
+	}
+	unsafe {
+		cstr[target.Len()] == 0 as U8
+	}
+}
+
+fun StubVkGetInstanceProcAddr(instance: ?*ffi.CVoid, name: *U8) -> ?*ffi.CVoid {
+	if CStrEquals(name, "vkDestroyInstance") { return .None }
+	let base = match instance {
+		.None => 0x1000 as USize
+		.Some(p) => p as USize & 0xFFFFusize | 0x1000usize
+	}
+	.Some((base + 0x10usize) as *ffi.CVoid)
+}
+
 fun StubNullProc(_name: *U8) -> ?*ffi.CVoid {
 	.None
 }
@@ -342,6 +362,55 @@ fun TestDynamicLibraryCandidatesAndGracefulErrors(t: ^testing.Test) {
 	cache.Clear()
 	t.Equal(cache.Len(), 0)
 	t.Assert(!cache.Has("symA"))
+}
+
+@Test
+fun TestVulkanInstanceScopedSymbolCacheAndInvalidation(t: ^testing.Test) {
+	// GF-1 regression: instance-scoped proc cache must key on the instance handle.
+	match VkEntry.FromProcAddress(.None) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .NullLoader)
+	}
+	let cb: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid] = ffi.CFunc.Of(StubVkGetInstanceProcAddr)
+	var entry = match VkEntry.FromProcAddress(.Some(cb)) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	t.Equal(entry.LibraryPath(), "<callback>")
+	let instA = 0x2000 as USize as *ffi.CVoid
+	let instB = 0x4000 as USize as *ffi.CVoid
+
+	let pGlobal = entry.GetInstanceProcAddr(.None, "vkTestProc")
+	let pA = entry.GetInstanceProcAddr(.Some(instA), "vkTestProc")
+	let pB = entry.GetInstanceProcAddr(.Some(instB), "vkTestProc")
+	t.Assert(pGlobal != .None && pA != .None && pB != .None)
+	t.Assert(pA != pB, "distinct instances must not share cached proc pointers")
+	t.Assert(pA != pGlobal && pB != pGlobal, "instance-scoped lookup must differ from global")
+	t.Assert(entry.GetInstanceProcAddr(.Some(instA), "vkTestProc") == pA, "same instance cache hit")
+	t.Assert(entry.GetInstanceProcAddr(.Some(instB), "vkTestProc") == pB, "other instance cache hit")
+	t.Equal(entry.SymbolCacheLen(), 3)
+
+	// Missing symbols are cached per instance as well.
+	t.Assert(entry.GetInstanceProcAddr(.Some(instA), "vkDestroyInstance") == .None)
+	t.Equal(entry.SymbolCacheLen(), 4)
+
+	// Destroying instance A evicts only A's cache entries (positive and negative).
+	entry.DestroyInstance(instA)
+	t.Equal(entry.SymbolCacheLen(), 2)
+	t.Assert(entry.GetInstanceProcAddr(.Some(instB), "vkTestProc") == pB, "instance B stays cached")
+	t.Equal(entry.SymbolCacheLen(), 2)
+	t.Assert(entry.GetInstanceProcAddr(.None, "vkTestProc") == pGlobal, "global stays cached")
+	t.Equal(entry.SymbolCacheLen(), 2)
+	t.Assert(entry.GetInstanceProcAddr(.Some(instA), "vkTestProc") == pA, "instance A re-resolves after destroy")
+	t.Equal(entry.SymbolCacheLen(), 3)
+
+	// Closing a callback-backed entry clears its cache without dlclose on a null handle.
+	entry.Close()
+	t.Assert(entry.GetInstanceProcAddr(.Some(instA), "vkTestProc") == .None)
+	t.Equal(entry.SymbolCacheLen(), 0)
 }
 
 @Test
