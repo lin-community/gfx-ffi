@@ -424,14 +424,41 @@ def Mat4 {
 
 // --- OpenGL 4.6 Dynamic Loader & API Function Table ---
 
+/// Shared lifecycle state owned by a `GlLoader` and all of its value copies.
+/// `closed` blocks new loader operations immediately while `unloaded` tracks the
+/// actual `dlclose`/`FreeLibrary`, so repeated `Close` calls on any copy are no-ops.
+struct GlLoaderLifecycle {
+	handle: ?*ffi.CVoid
+	procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]
+	closed: Bool
+	unloaded: Bool
+}
+
 /// OpenGL procedure loader backed by either a dynamic OS OpenGL shared library or a user-supplied
 /// `getProcAddress` callback (e.g. `glfwGetProcAddress` or `SDL_GL_GetProcAddress`).
 pub struct GlLoader {
-	handle: ?*ffi.CVoid
-	procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]
 	libraryPath: String
-	closed: Bool
+	lifecycle: ^GlLoaderLifecycle
 	cache: ^GfxSymbolCache
+}
+
+fun NewGlLoaderLifecycle(handle: ?*ffi.CVoid, procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]) -> ^GlLoaderLifecycle {
+	box GlLoaderLifecycle{
+		handle: handle
+		procCallback: procCallback
+		closed: false
+		unloaded: false
+	}
+}
+
+fun MaybeUnloadGlLoader(lifecycle: ^GlLoaderLifecycle) {
+	if !lifecycle.closed || lifecycle.unloaded { return }
+	lifecycle.unloaded = true
+	lifecycle.procCallback = .None
+	if let .Some(h) = lifecycle.handle {
+		lifecycle.handle = .None
+		DynClose(h)
+	}
 }
 
 /// Dynamically resolved OpenGL 4.6 function table covering buffers, VAOs, shaders, programs,
@@ -499,10 +526,8 @@ fun OpenGlFromCandidates(candidates: List[String]) -> GlLoader ! GfxError {
 		triedSb.Append(cand)
 		if let .Some(handle) = DynOpen(cand) {
 			return .Ok(GlLoader{
-				handle: .Some(handle)
-				procCallback: .None
 				libraryPath: cand
-				closed: false
+				lifecycle: NewGlLoaderLifecycle(.Some(handle), .None)
 				cache: box GfxSymbolCache.New()
 			})
 		}
@@ -533,10 +558,8 @@ def GlLoader {
 		match callback {
 			.None => .Err(GfxError.NullLoader("OpenGL getProcAddress callback must not be null"))
 			.Some(cb) => .Ok(GlLoader{
-				handle: .None
-				procCallback: .Some(cb)
 				libraryPath: "<callback>"
-				closed: false
+				lifecycle: NewGlLoaderLifecycle(.None, .Some(cb))
 				cache: box GfxSymbolCache.New()
 			})
 		}
@@ -548,17 +571,25 @@ def GlLoader {
 		self.libraryPath
 	}
 
+	/// Returns `true` after `Close` has been called (including on any value copy).
+
+	pub fun IsClosed(self) -> Bool {
+		self.lifecycle.closed
+	}
+
 	/// Looks up an OpenGL symbol by name using the user callback (if set) or the dynamic library handle,
 	/// caching both successful and missing symbol lookups.
 
 	pub fun GetProcAddress(self, name: String) -> ?*ffi.CVoid {
-		if self.closed || TrimAscii(name).Len() == 0 { return .None }
+		if self.lifecycle.closed || self.lifecycle.unloaded || TrimAscii(name).Len() == 0 {
+			return .None
+		}
 		match self.cache.Lookup(name) {
 			.Some(entry) => return entry.ptr
 			.None => {}
 		}
 		var resolved: ?*ffi.CVoid = .None
-		if let .Some(cb) = self.procCallback {
+		if let .Some(cb) = self.lifecycle.procCallback {
 			let cname = unsafe ffi.ToCString(name)
 			defer {
 				unsafe ffi.Free(cname as *ffi.CVoid)
@@ -566,7 +597,7 @@ def GlLoader {
 			resolved = unsafe cb(cname)
 		}
 		if resolved == .None {
-			if let .Some(h) = self.handle {
+			if let .Some(h) = self.lifecycle.handle {
 				resolved = DynSym(h, name)
 			}
 		}
@@ -591,7 +622,9 @@ def GlLoader {
 	/// Fails with `.Err(GfxError.SymbolNotFound)` if fundamental GL entry points (`glGetError` and `glViewport`) are missing.
 
 	pub fun LoadApi(self) -> GlApi ! GfxError {
-		if self.closed { return .Err(GfxError.NullLoader("GlLoader has been closed")) }
+		if self.lifecycle.closed || self.lifecycle.unloaded {
+			return .Err(GfxError.NullLoader("GlLoader has been closed"))
+		}
 		let pErr = self.GetProcAddress("glGetError")
 		let pVp = self.GetProcAddress("glViewport")
 		if pErr == .None && pVp == .None {
@@ -729,16 +762,16 @@ def GlLoader {
 	}
 
 	/// Closes the underlying dynamic library handle (if opened from disk).
+	///
+	/// Idempotent and shared across value copies: the first `Close` invalidates every
+	/// copy immediately, clears the shared symbol cache, clears the callback, and calls
+	/// `dlclose`/`FreeLibrary` at most once. Later operations on any copy fail safely.
 
 	pub fun Close(var self) {
-		if self.closed { return }
+		if self.lifecycle.closed || self.lifecycle.unloaded { return }
+		self.lifecycle.closed = true
 		self.cache.Clear()
-		if let .Some(h) = self.handle {
-			DynClose(h)
-		}
-		self.handle = .None
-		self.procCallback = .None
-		self.closed = true
+		MaybeUnloadGlLoader(self.lifecycle)
 	}
 }
 

@@ -39,6 +39,10 @@ fun StubNullProc(_name: *U8) -> ?*ffi.CVoid {
 	.None
 }
 
+fun StubNonNullGlProc(_name: *U8) -> ?*ffi.CVoid {
+	.Some(0x9000usize as *ffi.CVoid)
+}
+
 unsafe var gFakeVkDestroyCalls: I64 = 0
 unsafe var gFakeVkDestroyHandle: USize = 0usize
 unsafe var gFakeVkNextInstance: USize = 0x5000usize
@@ -672,4 +676,156 @@ fun TestVulkanStructInitHelpersAndCacheDefaults(t: ^testing.Test) {
 		.Err(e) => t.Assert(e.kind == .SymbolNotFound)
 	}
 	t.Assert(glLoader.SymbolCacheLen() > 0)
+}
+
+@Test
+fun TestGlLoaderCloseSharedAcrossCopiesAndIdempotent(t: ^testing.Test) {
+	// ZD-6 regression: value copies share closed/unloaded state and repeated Close never double-closes.
+	let cb: ffi.CFunc[(*U8) -> ?*ffi.CVoid] = ffi.CFunc.Of(StubNonNullGlProc)
+	var loader = match GlLoader.FromProcAddress(.Some(cb)) {
+		.Ok(l) => l
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	var copy = loader
+	t.Assert(!loader.IsClosed())
+	t.Assert(!copy.IsClosed())
+	t.Equal(loader.LibraryPath(), "<callback>")
+	t.Equal(copy.LibraryPath(), "<callback>")
+	t.Assert(loader.lifecycle.unloaded == false)
+	t.Assert(copy.lifecycle.unloaded == false)
+	t.Assert(loader.GetProcAddress("glGetError") != .None)
+	t.Assert(copy.GetProcAddress("glViewport") != .None)
+	let cacheLen = loader.SymbolCacheLen()
+	t.Assert(cacheLen > 0)
+	t.Equal(copy.SymbolCacheLen(), cacheLen)
+	match copy.LoadApi() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail(e.message)
+	}
+
+	// Closing one copy closes every copy, clears shared state, and unloads at most once.
+	loader.Close()
+	t.Assert(loader.IsClosed())
+	t.Assert(copy.IsClosed())
+	t.Assert(loader.lifecycle.unloaded)
+	t.Assert(copy.lifecycle.unloaded)
+	match loader.lifecycle.handle {
+		.None => {}
+		.Some(_) => t.Assert(false)
+	}
+	match loader.lifecycle.procCallback {
+		.None => {}
+		.Some(_) => t.Assert(false)
+	}
+	t.Equal(loader.SymbolCacheLen(), 0)
+	t.Equal(copy.SymbolCacheLen(), 0)
+	t.Assert(loader.GetProcAddress("glViewport") == .None)
+	t.Assert(copy.GetProcAddress("glViewport") == .None)
+	match loader.LoadApi() {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .NullLoader)
+	}
+	match copy.LoadApi() {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .NullLoader)
+	}
+	t.Equal(copy.LibraryPath(), "<callback>")
+
+	// Repeated Close on original and copies is a safe no-op.
+	loader.Close()
+	loader.Close()
+	copy.Close()
+	copy.Close()
+	t.Assert(loader.IsClosed())
+	t.Assert(copy.IsClosed())
+	t.Equal(loader.SymbolCacheLen(), 0)
+	t.Equal(copy.SymbolCacheLen(), 0)
+
+	// Closing through a copy shares the same closed state.
+	var second = match GlLoader.FromProcAddress(.Some(cb)) {
+		.Ok(l) => l
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	var secondCopy = second
+	secondCopy.Close()
+	t.Assert(second.IsClosed())
+	t.Assert(secondCopy.IsClosed())
+	t.Assert(second.lifecycle.unloaded)
+	second.Close()
+	secondCopy.Close()
+	t.Assert(second.GetProcAddress("glGetError") == .None)
+	match second.LoadApi() {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .NullLoader)
+	}
+}
+
+@Test
+fun TestGlLoaderLoadFailureKeepsLiveLoaderOpen(t: ^testing.Test) {
+	// Initialization failures must not close or unload a live loader prematurely.
+	let cb: ffi.CFunc[(*U8) -> ?*ffi.CVoid] = ffi.CFunc.Of(StubNullProc)
+	var loader = match GlLoader.FromProcAddress(.Some(cb)) {
+		.Ok(l) => l
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	var copy = loader
+	match loader.LoadApi() {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .SymbolNotFound)
+	}
+	t.Assert(!loader.IsClosed())
+	t.Assert(!copy.IsClosed())
+	t.Assert(!loader.lifecycle.unloaded)
+	t.Assert(loader.GetProcAddress("glViewport") == .None)
+	// Closing after a failed LoadApi still shares state and stays idempotent.
+	loader.Close()
+	t.Assert(loader.IsClosed())
+	t.Assert(copy.IsClosed())
+	t.Assert(loader.lifecycle.unloaded)
+	copy.Close()
+	loader.Close()
+}
+
+@Test
+fun TestGlLoaderOsLibraryCloseTwiceAcrossCopiesIsSafe(t: ^testing.Test) {
+	// ZD-6 regression on a real dynamic handle when the host has system OpenGL.
+	// Headless hosts without OpenGL are covered by the callback lifecycle tests above.
+	match GlLoader.Open() {
+		.Ok(loaded) => {
+			var loader = loaded
+			var copy = loader
+			t.Assert(!loader.IsClosed())
+			t.Assert(!copy.IsClosed())
+			t.Assert(loader.LibraryPath().Len() > 0)
+			t.Assert(loader.lifecycle.unloaded == false)
+			t.Assert(copy.lifecycle.unloaded == false)
+			copy.Close()
+			t.Assert(loader.IsClosed())
+			t.Assert(copy.IsClosed())
+			t.Assert(loader.lifecycle.unloaded)
+			t.Assert(copy.lifecycle.unloaded)
+			// Repeated Close on original and copies must not double-dlclose.
+			loader.Close()
+			copy.Close()
+			loader.Close()
+			t.Assert(loader.GetProcAddress("glGetError") == .None)
+			t.Assert(copy.GetProcAddress("glViewport") == .None)
+			match copy.LoadApi() {
+				.Ok(_) => t.Assert(false)
+				.Err(e) => t.Assert(e.kind == .NullLoader)
+			}
+		}
+		.Err(e) => {
+			t.Assert(e.kind == .LibraryNotFound)
+		}
+	}
 }
