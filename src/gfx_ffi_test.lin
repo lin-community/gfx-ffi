@@ -1,7 +1,7 @@
 @file:When(BuildTarget.IS_TEST)
 
+import core.ffi
 import core.math
-import std.ffi
 import std.testing
 
 fun NearEq(a: F64, b: F64, eps: F64) -> Bool {
