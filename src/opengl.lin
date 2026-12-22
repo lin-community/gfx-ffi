@@ -1,7 +1,9 @@
-//! Dynamic OpenGL 4.6 (`std.ffi`) bindings, proc loader, pure-Lin `VertexLayout`, and column-major `Mat4` helpers.
+//! Dynamic OpenGL 4.6 (`core.ffi` + `std.ffi`) bindings, proc loader, pure-Lin `VertexLayout`, and column-major `Mat4` helpers.
 
+import core.ffi
 import core.math
-import std.ffi
+import std.alloc
+import std.ffi as sffi
 
 // --- Canonical OpenGL 4.6 Constants ---
 
@@ -590,9 +592,12 @@ def GlLoader {
 		}
 		var resolved: ?*ffi.CVoid = .None
 		if let .Some(cb) = self.lifecycle.procCallback {
-			let cname = unsafe ffi.ToCString(name)
+			let cname = match unsafe sffi.ToCString(name) {
+				.Some(p) => p
+				.None => return .None
+			}
 			defer {
-				unsafe ffi.Free(cname as *ffi.CVoid)
+				unsafe alloc.Free(cname)
 			}
 			resolved = unsafe cb(cname)
 		}
@@ -900,7 +905,7 @@ def GlApi {
 			.None => return .Err(GfxError.SymbolNotFound("glGetString unavailable"))
 		}
 		match unsafe fnPtr(name) {
-			.Some(cstr) => .Ok(unsafe ffi.StringFromC(cstr))
+			.Some(cstr) => .Ok(unsafe sffi.StringFromC(cstr))
 			.None => .Ok("")
 		}
 	}
@@ -1010,9 +1015,12 @@ def GlApi {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("glShaderSource unavailable"))
 		}
-		let csrc = unsafe ffi.ToCString(source)
+		let csrc = match unsafe sffi.ToCString(source) {
+			.Some(p) => p
+			.None => return .Err(GfxError.InvalidArgument("shader source contains an interior NUL byte"))
+		}
 		defer {
-			unsafe ffi.Free(csrc as *ffi.CVoid)
+			unsafe alloc.Free(csrc)
 		}
 		var ptrAddr = csrc as USize
 		var lenI32 = source.Len() as I32
@@ -1109,9 +1117,12 @@ def GlApi {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("glGetUniformLocation unavailable"))
 		}
-		let cname = unsafe ffi.ToCString(name)
+		let cname = match unsafe sffi.ToCString(name) {
+			.Some(p) => p
+			.None => return .Err(GfxError.InvalidArgument("uniform name contains an interior NUL byte"))
+		}
 		defer {
-			unsafe ffi.Free(cname as *ffi.CVoid)
+			unsafe alloc.Free(cname)
 		}
 		.Ok(unsafe fnPtr(program, cname))
 	}

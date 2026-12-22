@@ -1,6 +1,8 @@
-//! Dynamic Vulkan 1.3 C ABI (`std.ffi`) bindings, canonical constants, `@ReprC` structs, and entry loader.
+//! Dynamic Vulkan 1.3 C ABI (`core.ffi` + `std.ffi`) bindings, canonical constants, `@ReprC` structs, and entry loader.
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 
 // --- Vulkan 1.3 API Version Helpers ---
 
@@ -498,9 +500,12 @@ fun MaybeUnloadVkEntry(lifecycle: ^VkEntryLifecycle) {
 }
 
 fun LookupVkProc(getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid], instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
-	let cname = unsafe ffi.ToCString(name)
+	let cname = match unsafe sffi.ToCString(name) {
+		.Some(p) => p
+		.None => return .None
+	}
 	defer {
-		unsafe ffi.Free(cname as *ffi.CVoid)
+		unsafe alloc.Free(cname)
 	}
 	unsafe getProc(instance, cname)
 }
@@ -718,11 +723,19 @@ def VkEntry {
 	/// Convenience helper creating a basic Vulkan instance with `appName`, `engineName`, and `apiVersion`.
 
 	pub fun CreateInstanceSimple(self, appName: String, engineName: String, apiVersion: U32) -> VkInstance ! GfxError {
-		let cApp = unsafe ffi.ToCString(appName)
-		let cEng = unsafe ffi.ToCString(engineName)
+		let cApp = match unsafe sffi.ToCString(appName) {
+			.Some(p) => p
+			.None => return .Err(GfxError.InvalidArgument("application name contains an interior NUL byte"))
+		}
 		defer {
-			unsafe ffi.Free(cApp as *ffi.CVoid)
-			unsafe ffi.Free(cEng as *ffi.CVoid)
+			unsafe alloc.Free(cApp)
+		}
+		let cEng = match unsafe sffi.ToCString(engineName) {
+			.Some(p) => p
+			.None => return .Err(GfxError.InvalidArgument("engine name contains an interior NUL byte"))
+		}
+		defer {
+			unsafe alloc.Free(cEng)
 		}
 		let version = VK_MAKE_API_VERSION(0u32, 0u32, 1u32, 0u32)
 		var appInfo = VkApplicationInfo.New(.Some(cApp), .Some(cEng), version, version, apiVersion)
@@ -796,10 +809,12 @@ fun EnumeratePhysicalDevicesWithFn(fnPtr: ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVo
 	let out: List[*ffi.CVoid] = []
 	if count == 0u32 { return .Ok(out) }
 
-	let ptrSz = SizeOf[USize]()
-	let rawBuf = unsafe ffi.AllocBytes(count as I64 * ptrSz) as *USize
+	let rawBuf = match unsafe alloc.TryAllocUninit[USize](count as I64) {
+		.Some(p) => p
+		.None => return .Err(GfxError.VulkanError(VK_ERROR_OUT_OF_HOST_MEMORY, "vkEnumeratePhysicalDevices buffer allocation failed"))
+	}
 	defer {
-		unsafe ffi.Free(rawBuf as *ffi.CVoid)
+		unsafe alloc.Free[USize](rawBuf)
 	}
 	let r2 = unsafe fnPtr(instance, &count, .Some(rawBuf as *ffi.CVoid))
 	if !VkIsSuccess(r2) {

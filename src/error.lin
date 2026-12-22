@@ -1,4 +1,4 @@
-//! Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `std.ffi` bindings.
+//! Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.ffi` bindings.
 
 /// Classification of errors returned by `gfx-ffi`.
 pub enum GfxErrorKind {

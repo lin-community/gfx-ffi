@@ -1,7 +1,7 @@
 @file:When(BuildTarget.IS_TEST)
 
+import core.ffi
 import core.math
-import std.ffi
 import std.testing
 
 fun NearEq(a: F64, b: F64, eps: F64) -> Bool {
@@ -41,6 +41,13 @@ fun StubNullProc(_name: *U8) -> ?*ffi.CVoid {
 
 fun StubNonNullGlProc(_name: *U8) -> ?*ffi.CVoid {
 	.Some(0x9000usize as *ffi.CVoid)
+}
+
+fun StubGlShaderSource(_shader: U32, _count: I32, _strings: *USize, _lengths: ?*I32) {
+}
+
+fun StubGlGetUniformLocation(_program: U32, _name: *U8) -> I32 {
+	-1 as I32
 }
 
 unsafe var gFakeVkDestroyCalls: I64 = 0
@@ -828,4 +835,72 @@ fun TestGlLoaderOsLibraryCloseTwiceAcrossCopiesIsSafe(t: ^testing.Test) {
 			t.Assert(e.kind == .LibraryNotFound)
 		}
 	}
+}
+
+@Test
+fun TestFfiCStringInteriorNulRejectionAndEmptyBoundaries(t: ^testing.Test) {
+	// 0.20.0 ToCString returns .None for interior NUL instead of truncating: public APIs must
+	// reject the input with structured errors and never pass truncated strings to native code.
+	let nulPath = "lib\0evil.dylib"
+	match VkEntry.LoadFrom(nulPath) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .LibraryNotFound)
+	}
+	match GlLoader.OpenFrom(nulPath) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .LibraryNotFound)
+	}
+
+	// Callback-backed loader rejects interior NUL symbol names cleanly without caching them.
+	let cb: ffi.CFunc[(*U8) -> ?*ffi.CVoid] = ffi.CFunc.Of(StubNonNullGlProc)
+	var loader = match GlLoader.FromProcAddress(.Some(cb)) {
+		.Ok(l) => l
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	defer {
+		loader.Close()
+	}
+	let beforeLen = loader.SymbolCacheLen()
+	t.Assert(loader.GetProcAddress("glGet\0Error") == .None)
+	t.Equal(loader.SymbolCacheLen(), beforeLen)
+
+	// GlApi string entry points map interior NUL to structured InvalidArgument errors.
+	var api = GlApi.Empty()
+	api.glShaderSource = .Some(ffi.CFunc.Of(StubGlShaderSource))
+	api.glGetUniformLocation = .Some(ffi.CFunc.Of(StubGlGetUniformLocation))
+	match api.ShaderSource(1u32, "void main() {\0}") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+	match api.GetUniformLocation(1u32, "uName\0x") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+
+	// VkEntry.CreateInstanceSimple rejects interior NUL in application/engine names.
+	var entry = match NewFakeVkEntry() {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.message)
+			return
+		}
+	}
+	defer {
+		entry.Close()
+	}
+	match entry.CreateInstanceSimple("app\0x", "engine", VK_API_VERSION_1_3) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+	match entry.CreateInstanceSimple("app", "eng\0x", VK_API_VERSION_1_3) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.kind == .InvalidArgument)
+	}
+
+	// Empty/whitespace identifiers remain unresolved without calling native code.
+	t.Assert(loader.GetProcAddress("") == .None)
+	t.Assert(loader.GetProcAddress("   ") == .None)
 }

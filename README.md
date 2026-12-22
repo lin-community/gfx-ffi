@@ -1,13 +1,14 @@
 # gfx-ffi
 
-Cross-platform dynamic `std.ffi` bindings for **Vulkan 1.3** and **OpenGL 4.6** in Lin, with pure-Lin `VertexLayout` and column-major `Mat4` helpers. Zero compile-time `@Link` dependencies; 100% headless CI-safe.
+Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **OpenGL 4.6** in Lin, with pure-Lin `VertexLayout` and column-major `Mat4` helpers. Zero compile-time `@Link` dependencies; 100% headless CI-safe.
 
 ## Features
 
 - **Dynamic Cross-Platform Loader (`src/loader.lin`)**:
-  - Loads native shared libraries at runtime via `dlopen` (Unix/macOS) or `LoadLibraryA` (Windows).
+  - Loads native shared libraries at runtime via `dlopen` (Unix/macOS) or `LoadLibraryA` (Windows), using `core.ffi` C ABI types and `std.ffi` NUL-terminated string helpers.
   - Supports `LIN_VULKAN_LIB` and `LIN_OPENGL_LIB` environment overrides as well as standard platform paths (`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`, OpenGL framework / `libGL.so.1` / `opengl32.dll`).
   - Gracefully returns `.Err(GfxError.LibraryNotFound(...))` when graphics drivers are absent (e.g. headless CI).
+  - Rejects interior NUL bytes in native library paths, symbol names, shader sources, uniform names, and application/engine names with structured errors instead of truncating C strings.
 - **Vulkan 1.3 (`src/vulkan.lin`)**:
   - `VK_MAKE_API_VERSION` and variant/major/minor/patch decoders (`VK_API_VERSION_1_0`..`1_3`).
   - Canonical `VkResult`, `VkStructureType`, `VkFormat`, `VkBufferUsageFlags`, `VkShaderStageFlags`, and `VkPrimitiveTopology` constants.
