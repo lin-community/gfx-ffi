@@ -5,7 +5,7 @@ Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **
 ## Features
 
 - **Dynamic Cross-Platform Loader (`src/loader.lin`)**:
-  - Loads native shared libraries at runtime via `dlopen` (Unix/macOS) or `LoadLibraryA` (Windows), using `core.ffi` C ABI types and `std.ffi` NUL-terminated string helpers.
+  - Delegates runtime shared-library loading, symbol resolution, and safe handle closing to [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.2` as of `0.1.3`), built on `core.ffi` C ABI types and `std.ffi` NUL-terminated string helpers.
   - Supports `LIN_VULKAN_LIB` and `LIN_OPENGL_LIB` environment overrides as well as standard platform paths (`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`, OpenGL framework / `libGL.so.1` / `opengl32.dll`).
   - Gracefully returns `.Err(GfxError.LibraryNotFound(...))` when graphics drivers are absent (e.g. headless CI).
   - Rejects interior NUL bytes in native library paths, symbol names, shader sources, uniform names, and application/engine names with structured errors instead of truncating C strings.
@@ -44,7 +44,7 @@ pub fun Main() {
 		.Push(0u32, "aPos", .Vec3)
 		.Push(1u32, "aUv", .Vec2)
 	let mvp = gfx_ffi.Mat4.Translation(0.0 as F32, 1.0 as F32, -5.0 as F32)
-	Println("Vertex stride: " + I64ToString(layout.Stride()))
+	Println("Vertex stride: " + layout.Stride().ToString())
 	_ = mvp
 }
 ```

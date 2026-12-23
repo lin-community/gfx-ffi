@@ -2,6 +2,7 @@
 
 import core.ffi
 import core.math
+import dynload
 import std.alloc
 import std.ffi as sffi
 
@@ -428,9 +429,9 @@ def Mat4 {
 
 /// Shared lifecycle state owned by a `GlLoader` and all of its value copies.
 /// `closed` blocks new loader operations immediately while `unloaded` tracks the
-/// actual `dlclose`/`FreeLibrary`, so repeated `Close` calls on any copy are no-ops.
+/// actual `dynload.Close`, so repeated `Close` calls on any copy are no-ops.
 struct GlLoaderLifecycle {
-	handle: ?*ffi.CVoid
+	handle: ?dynload.DynHandle
 	procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]
 	closed: Bool
 	unloaded: Bool
@@ -444,7 +445,7 @@ pub struct GlLoader {
 	cache: ^GfxSymbolCache
 }
 
-fun NewGlLoaderLifecycle(handle: ?*ffi.CVoid, procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]) -> ^GlLoaderLifecycle {
+fun NewGlLoaderLifecycle(handle: ?dynload.DynHandle, procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]) -> ^GlLoaderLifecycle {
 	box GlLoaderLifecycle{
 		handle: handle
 		procCallback: procCallback
@@ -459,7 +460,7 @@ fun MaybeUnloadGlLoader(lifecycle: ^GlLoaderLifecycle) {
 	lifecycle.procCallback = .None
 	if let .Some(h) = lifecycle.handle {
 		lifecycle.handle = .None
-		DynClose(h)
+		dynload.Close(h)
 	}
 }
 
@@ -526,7 +527,7 @@ fun OpenGlFromCandidates(candidates: List[String]) -> GlLoader ! GfxError {
 			triedSb.Append(", ")
 		}
 		triedSb.Append(cand)
-		if let .Some(handle) = DynOpen(cand) {
+		if let .Ok(handle) = dynload.Open(cand) {
 			return .Ok(GlLoader{
 				libraryPath: cand
 				lifecycle: NewGlLoaderLifecycle(.Some(handle), .None)
@@ -603,7 +604,14 @@ def GlLoader {
 		}
 		if resolved == .None {
 			if let .Some(h) = self.lifecycle.handle {
-				resolved = DynSym(h, name)
+				match dynload.Sym(h, name) {
+					.Ok(sym) => {
+						resolved = .Some(sym.Raw())
+					}
+					.Err(err) => {
+						if err.kind == .InvalidSymbol { return .None }
+					}
+				}
 			}
 		}
 		let found = resolved != .None
@@ -770,7 +778,7 @@ def GlLoader {
 	///
 	/// Idempotent and shared across value copies: the first `Close` invalidates every
 	/// copy immediately, clears the shared symbol cache, clears the callback, and calls
-	/// `dlclose`/`FreeLibrary` at most once. Later operations on any copy fail safely.
+	/// `dynload.Close` at most once. Later operations on any copy fail safely.
 
 	pub fun Close(var self) {
 		if self.lifecycle.closed || self.lifecycle.unloaded { return }

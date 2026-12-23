@@ -1,6 +1,7 @@
 //! Dynamic Vulkan 1.3 C ABI (`core.ffi` + `std.ffi`) bindings, canonical constants, `@ReprC` structs, and entry loader.
 
 import core.ffi
+import dynload
 import std.alloc
 import std.ffi as sffi
 
@@ -421,10 +422,9 @@ def VkSubmitInfo {
 
 /// Shared lifecycle state owned by a `VkEntry` and all `VkInstance` handles it created.
 /// `entryClosed` blocks new entry operations immediately while `unloaded` tracks the
-/// actual `dlclose`/`FreeLibrary`; live instances defer unloading until they are destroyed.
+/// actual `dynload.Close`; live instances defer unloading until they are destroyed.
 struct VkEntryLifecycle {
-	handle: *ffi.CVoid
-	ownsHandle: Bool
+	handle: ?dynload.DynHandle
 	entryClosed: Bool
 	unloaded: Bool
 	liveInstances: I64
@@ -477,10 +477,9 @@ fun NullVkGetInstanceProcAddr(_instance: ?*ffi.CVoid, _name: *U8) -> ?*ffi.CVoid
 	.None
 }
 
-fun NewVkEntryLifecycle(handle: *ffi.CVoid, ownsHandle: Bool) -> ^VkEntryLifecycle {
+fun NewVkEntryLifecycle(handle: ?dynload.DynHandle) -> ^VkEntryLifecycle {
 	box VkEntryLifecycle{
 		handle: handle
-		ownsHandle: ownsHandle
 		entryClosed: false
 		unloaded: false
 		liveInstances: 0
@@ -492,11 +491,10 @@ fun MaybeUnloadVkEntry(lifecycle: ^VkEntryLifecycle) {
 		return
 	}
 	lifecycle.unloaded = true
-	if lifecycle.ownsHandle {
-		DynClose(lifecycle.handle)
+	if let .Some(h) = lifecycle.handle {
+		lifecycle.handle = .None
+		dynload.Close(h)
 	}
-	lifecycle.handle = 0 as USize as *ffi.CVoid
-	lifecycle.ownsHandle = false
 }
 
 fun LookupVkProc(getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid], instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
@@ -510,8 +508,72 @@ fun LookupVkProc(getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid], instance
 	unsafe getProc(instance, cname)
 }
 
+fun ResolveOptionalVkSym(handle: dynload.DynHandle, name: String) -> ?dynload.DynSymbol {
+	match dynload.Sym(handle, name) {
+		.Ok(sym) => .Some(sym)
+		.Err(_) => .None
+	}
+}
+
+fun TryOpenVkEntry(cand: String) -> VkEntry ! GfxError {
+	let handle = match dynload.Open(cand) {
+		.Ok(h) => h
+		.Err(err) => return .Err(GfxError.LibraryNotFound(err.ToString()))
+	}
+	var committed = false
+	defer {
+		if !committed {
+			dynload.Close(handle)
+		}
+	}
+	let sGetProc = match dynload.Sym(handle, "vkGetInstanceProcAddr") {
+		.Ok(s) => s
+		.Err(_) => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetInstanceProcAddr"))
+	}
+	let getProc = sGetProc.AsFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]()
+
+	// Resolve global functions via vkGetInstanceProcAddr(NULL, ...) first, falling back to dynload.Sym.
+	let createFn: ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32] = match LookupVkProc(getProc, .None, "vkCreateInstance") {
+		.Some(p) => p as ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
+		.None => match ResolveOptionalVkSym(handle, "vkCreateInstance") {
+			.Some(s2) => s2.AsFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]()
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateInstance"))
+		}
+	}
+
+	var optEnumVer: ?ffi.CFunc[(*U32) -> I32] = .None
+	if let .Some(p) = LookupVkProc(getProc, .None, "vkEnumerateInstanceVersion") {
+		optEnumVer = .Some(p as ffi.CFunc[(*U32) -> I32])
+	} else if let .Some(s2) = ResolveOptionalVkSym(handle, "vkEnumerateInstanceVersion") {
+		optEnumVer = .Some(s2.AsFunc[(*U32) -> I32]())
+	}
+
+	var optDestroy: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit] = .None
+	if let .Some(s) = ResolveOptionalVkSym(handle, "vkDestroyInstance") {
+		optDestroy = .Some(s.AsFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]())
+	}
+
+	var optEnumDevs: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32] = .None
+	if let .Some(s) = ResolveOptionalVkSym(handle, "vkEnumeratePhysicalDevices") {
+		optEnumDevs = .Some(s.AsFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]())
+	}
+
+	committed = true
+	.Ok(VkEntry{
+		libraryPath: cand
+		lifecycle: NewVkEntryLifecycle(.Some(handle))
+		getInstanceProcAddr: getProc
+		enumerateInstanceVersion: optEnumVer
+		createInstance: createFn
+		destroyInstance: optDestroy
+		enumeratePhysicalDevices: optEnumDevs
+		cache: box GfxSymbolCache.New()
+	})
+}
+
 fun OpenVkEntryFromCandidates(candidates: List[String]) -> VkEntry ! GfxError {
 	let triedSb = StringBuilder.New()
+	var symErr: ?GfxError = .None
 	var i: I64 = 0
 	for i < candidates.Len() {
 		let cand = candidates[i]
@@ -519,57 +581,18 @@ fun OpenVkEntryFromCandidates(candidates: List[String]) -> VkEntry ! GfxError {
 			triedSb.Append(", ")
 		}
 		triedSb.Append(cand)
-		if let .Some(handle) = DynOpen(cand) {
-			let pGetProc = match DynSym(handle, "vkGetInstanceProcAddr") {
-				.Some(p) => p
-				.None => {
-					DynClose(handle)
-					return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetInstanceProcAddr"))
+		match TryOpenVkEntry(cand) {
+			.Ok(entry) => return .Ok(entry)
+			.Err(err) => {
+				if err.kind == .SymbolNotFound && symErr == .None {
+					symErr = .Some(err)
 				}
 			}
-			let getProc = pGetProc as ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]
-
-			// Resolve global functions via vkGetInstanceProcAddr(NULL, ...) first, falling back to DynSym.
-			let pCreateInst = match LookupVkProc(getProc, .None, "vkCreateInstance") {
-				.Some(p) => p
-				.None => match DynSym(handle, "vkCreateInstance") {
-					.Some(p2) => p2
-					.None => {
-						DynClose(handle)
-						return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateInstance"))
-					}
-				}
-			}
-
-			var optEnumVer: ?ffi.CFunc[(*U32) -> I32] = .None
-			if let .Some(p) = LookupVkProc(getProc, .None, "vkEnumerateInstanceVersion") {
-				optEnumVer = .Some(p as ffi.CFunc[(*U32) -> I32])
-			} else if let .Some(p2) = DynSym(handle, "vkEnumerateInstanceVersion") {
-				optEnumVer = .Some(p2 as ffi.CFunc[(*U32) -> I32])
-			}
-
-			var optDestroy: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit] = .None
-			if let .Some(p) = DynSym(handle, "vkDestroyInstance") {
-				optDestroy = .Some(p as ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit])
-			}
-
-			var optEnumDevs: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32] = .None
-			if let .Some(p) = DynSym(handle, "vkEnumeratePhysicalDevices") {
-				optEnumDevs = .Some(p as ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32])
-			}
-
-			return .Ok(VkEntry{
-				libraryPath: cand
-				lifecycle: NewVkEntryLifecycle(handle, true)
-				getInstanceProcAddr: getProc
-				enumerateInstanceVersion: optEnumVer
-				createInstance: pCreateInst as ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
-				destroyInstance: optDestroy
-				enumeratePhysicalDevices: optEnumDevs
-				cache: box GfxSymbolCache.New()
-			})
 		}
 		i += 1
+	}
+	if let .Some(err) = symErr {
+		return .Err(err)
 	}
 	.Err(GfxError.LibraryNotFound("unable to load Vulkan shared library (tried: " + triedSb.Build() + "); set LIN_VULKAN_LIB or install the Vulkan loader / MoltenVK"))
 }
@@ -608,7 +631,7 @@ def VkEntry {
 			.None => .Err(GfxError.NullLoader("Vulkan getInstanceProcAddr callback must not be null"))
 			.Some(cb) => .Ok(VkEntry{
 				libraryPath: "<callback>"
-				lifecycle: NewVkEntryLifecycle(0 as USize as *ffi.CVoid, false)
+				lifecycle: NewVkEntryLifecycle(.None)
 				getInstanceProcAddr: cb
 				enumerateInstanceVersion: .None
 				createInstance: ffi.CFunc.Of(UnsupportedVkCreateInstance)
@@ -785,7 +808,7 @@ def VkEntry {
 	/// Symbol lookup cache and entry-side function pointer slots are cleared, and no new
 	/// entry operations are allowed. The underlying shared library unload is deferred while
 	/// live `VkInstance` handles remain; each instance can still call `Destroy` safely, and the
-	/// last one triggers the actual `dlclose`/`FreeLibrary`. Repeated `Close` calls are no-ops.
+	/// last one triggers the actual `dynload.Close`. Repeated `Close` calls are no-ops.
 
 	pub fun Close(var self) {
 		if self.lifecycle.entryClosed { return }

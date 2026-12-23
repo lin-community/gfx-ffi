@@ -56,7 +56,7 @@ jobs:
 
       - name: Race tests
         if: runner.os == 'Linux'
-        run: lin test --no-cache --race .
+        run: lin test --no-cache --race -v .
 
   macos-manual:
     name: Check (macos-latest, manual)
