@@ -34,11 +34,11 @@ pub fun VK_API_VERSION_PATCH(version: U32) -> U32 {
 /// Formats a packed Vulkan API version as `"major.minor.patch"` (or `"v<variant>:major.minor.patch"` if variant != 0).
 pub fun VkFormatApiVersion(version: U32) -> String {
 	let v = VK_API_VERSION_VARIANT(version)
-	let maj = I64ToString(VK_API_VERSION_MAJOR(version) as I64)
-	let min = I64ToString(VK_API_VERSION_MINOR(version) as I64)
-	let pat = I64ToString(VK_API_VERSION_PATCH(version) as I64)
+	let maj = (VK_API_VERSION_MAJOR(version) as I64).ToString()
+	let min = (VK_API_VERSION_MINOR(version) as I64).ToString()
+	let pat = (VK_API_VERSION_PATCH(version) as I64).ToString()
 	if v == 0u32 { return maj + "." + min + "." + pat }
-	"v" + I64ToString(v as I64) + ":" + maj + "." + min + "." + pat
+	"v" + (v as I64).ToString() + ":" + maj + "." + min + "." + pat
 }
 
 pub const VK_API_VERSION_1_0: U32 = 4194304u32 // (1 << 22)
@@ -119,7 +119,7 @@ pub fun VkResultToString(result: I32) -> String {
 	}
 	if result == VK_ERROR_SURFACE_LOST_KHR { return "VK_ERROR_SURFACE_LOST_KHR" }
 	if result == VK_ERROR_OUT_OF_DATE_KHR { return "VK_ERROR_OUT_OF_DATE_KHR" }
-	"VK_RESULT(" + I64ToString(result as I64) + ")"
+	"VK_RESULT(" + (result as I64).ToString() + ")"
 }
 
 // --- Canonical VkStructureType Constants ---
@@ -459,7 +459,7 @@ pub struct VkInstance {
 }
 
 fun VulkanInstanceCachePrefix(instance: *ffi.CVoid) -> String {
-	"i:" + I64ToString(instance as USize as I64) + ":"
+	"i:" + (instance as USize as I64).ToString() + ":"
 }
 
 fun VulkanProcCacheKey(instance: ?*ffi.CVoid, name: String) -> String {

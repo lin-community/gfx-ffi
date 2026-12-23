@@ -101,7 +101,7 @@ pub fun GlErrorToString(code: U32) -> String {
 	if code == GL_INVALID_FRAMEBUFFER_OPERATION {
 		return "GL_INVALID_FRAMEBUFFER_OPERATION"
 	}
-	"GL_ERROR(" + I64ToString(code as I64) + ")"
+	"GL_ERROR(" + (code as I64).ToString() + ")"
 }
 
 // --- Pure-Lin VertexLayout Helpers ---
