@@ -9,13 +9,13 @@ Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **
   - Supports `LIN_VULKAN_LIB` and `LIN_OPENGL_LIB` environment overrides as well as standard platform paths (`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`, OpenGL framework / `libGL.so.1` / `opengl32.dll`).
   - Gracefully returns `.Err(GfxError.LibraryNotFound(...))` when graphics drivers are absent (e.g. headless CI).
   - Rejects interior NUL bytes in native library paths, symbol names, shader sources, uniform names, and application/engine names with structured errors instead of truncating C strings.
-- **Vulkan 1.3 (`src/vulkan.lin`)**:
+- **Vulkan 1.3 (`src/vk_constants.lin`, `src/vk_types.lin`, `src/vk_loader.lin`)**:
   - `VK_MAKE_API_VERSION` and variant/major/minor/patch decoders (`VK_API_VERSION_1_0`..`1_3`).
   - Canonical `VkResult`, `VkStructureType`, `VkFormat`, `VkBufferUsageFlags`, `VkShaderStageFlags`, and `VkPrimitiveTopology` constants.
   - `@ReprC` C ABI structs: `VkApplicationInfo`, `VkInstanceCreateInfo`, `VkBufferCreateInfo`, `VkViewport`, `VkRect2D`, `VkOffset2D`, `VkExtent2D`, `VkExtent3D`, `VkClearColorValue`, `VkSubmitInfo`.
   - Dynamic `VkEntry` loader (`vkGetInstanceProcAddr`, `vkEnumerateInstanceVersion`, `vkCreateInstance`, `vkDestroyInstance`, `vkEnumeratePhysicalDevices`).
   - Safe lifecycle ownership: `VkEntry.Close()` invalidates all entry copies immediately and defers shared-library unload while live `VkInstance` handles remain; `VkInstance.Destroy()` is idempotent across copies and never calls a stale destroy pointer after unload.
-- **OpenGL 4.6 (`src/opengl.lin`)**:
+- **OpenGL 4.6 (`src/gl_constants.lin`, `src/gl_loader.lin`, `src/gl_api.lin`, `src/geometry.lin`)**:
   - Canonical OpenGL constants (buffers, shaders, textures, primitives, clear masks, error codes).
   - `GlLoader` supporting both OS library symbols and user-supplied `getProcAddress` callbacks (e.g. from GLFW or SDL3).
   - `GlApi` wrappers for buffers, VAOs, shaders, programs, uniforms, textures, draw calls, viewport, clear, and error checks.

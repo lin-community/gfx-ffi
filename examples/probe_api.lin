@@ -1,0 +1,36 @@
+//! Headless API probe for `gfx-ffi` (zero window, GPU, or graphics driver required).
+
+import src as gfx_ffi
+
+pub fun Main() {
+	let ver = gfx_ffi.VK_MAKE_API_VERSION(0u32, 1u32, 3u32, 275u32)
+	let verStr = gfx_ffi.VkFormatApiVersion(ver)
+	let okStr = gfx_ffi.VkResultToString(gfx_ffi.VK_SUCCESS)
+	let glStr = gfx_ffi.GlErrorToString(gfx_ffi.GL_NO_ERROR)
+
+	let layout = gfx_ffi.VertexLayout.New().Push(0u32, "aPos", .Vec3).Push(1u32, "aUv", .Vec2).Push(2u32, "aColor", .UByte4Norm)
+
+	let model = gfx_ffi.Mat4.Translation(1.0 as F32, 2.0 as F32, -3.0 as F32).Mul(gfx_ffi.Mat4.Scale(2.0 as F32, 2.0 as F32, 2.0 as F32))
+	let proj = gfx_ffi.Mat4.Ortho(-1.0 as F32, 1.0 as F32, -1.0 as F32, 1.0 as F32, 0.1 as F32, 100.0 as F32)
+	let mvp = proj.Mul(model)
+	let pt = mvp.TransformPoint(gfx_ffi.Vec3F32.New(0.5 as F32, 0.5 as F32, 0.0 as F32))
+
+	let vp = gfx_ffi.VkViewport.New(0.0 as F32, 0.0 as F32, 1280.0 as F32, 720.0 as F32)
+	let ext = gfx_ffi.VkExtent2D.New(1280u32, 720u32)
+	let bufInfo = gfx_ffi.VkBufferCreateInfo.New(4096u64, gfx_ffi.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)
+	let vkCands = gfx_ffi.ResolveVulkanLibraryCandidates("", "", "linux")
+	let glCands = gfx_ffi.ResolveOpenGlLibraryCandidates("", "", "linux")
+
+	let api = gfx_ffi.GlApi.Empty()
+	let errPath = match gfx_ffi.VkEntry.FromProcAddress(.None) {
+		.Ok(_) => "unexpected-ok"
+		.Err(e) => e.kind.ToString()
+	}
+	let cache = gfx_ffi.GfxSymbolCache.New()
+
+	Println("vk=" + verStr + " ok=" + okStr + " gl=" + glStr)
+	Println("stride=" + layout.Stride().ToString() + " attrs=" + layout.AttributeCount().ToString())
+	Println("pt.x=" + pt.x.ToString() + " vp=" + vp.width.ToString() + "x" + ext.height.ToString())
+	Println("buf=" + bufInfo.size.ToString() + " vkCands=" + vkCands.Len().ToString() + " glCands=" + glCands.Len().ToString())
+	Println("emptyApiErr=" + (api.glGetError == .None).ToString() + " nullLoader=" + errPath + " cache=" + cache.Len().ToString())
+}

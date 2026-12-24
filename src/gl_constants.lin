@@ -1,0 +1,98 @@
+//! Canonical OpenGL 4.6 constants and error code formatting helpers.
+
+// Error codes
+pub const GL_NO_ERROR: U32 = 0u32
+pub const GL_INVALID_ENUM: U32 = 0x0500u32
+pub const GL_INVALID_VALUE: U32 = 0x0501u32
+pub const GL_INVALID_OPERATION: U32 = 0x0502u32
+pub const GL_STACK_OVERFLOW: U32 = 0x0503u32
+pub const GL_STACK_UNDERFLOW: U32 = 0x0504u32
+pub const GL_OUT_OF_MEMORY: U32 = 0x0505u32
+pub const GL_INVALID_FRAMEBUFFER_OPERATION: U32 = 0x0506u32
+
+// Booleans
+pub const GL_FALSE: U8 = 0u8
+pub const GL_TRUE: U8 = 1u8
+
+// Primitive modes
+pub const GL_POINTS: U32 = 0x0000u32
+pub const GL_LINES: U32 = 0x0001u32
+pub const GL_LINE_LOOP: U32 = 0x0002u32
+pub const GL_LINE_STRIP: U32 = 0x0003u32
+pub const GL_TRIANGLES: U32 = 0x0004u32
+pub const GL_TRIANGLE_STRIP: U32 = 0x0005u32
+pub const GL_TRIANGLE_FAN: U32 = 0x0006u32
+
+// Clear buffer masks
+pub const GL_DEPTH_BUFFER_BIT: U32 = 0x00000100u32
+pub const GL_STENCIL_BUFFER_BIT: U32 = 0x00000400u32
+pub const GL_COLOR_BUFFER_BIT: U32 = 0x00004000u32
+
+// Data types
+pub const GL_BYTE: U32 = 0x1400u32
+pub const GL_UNSIGNED_BYTE: U32 = 0x1401u32
+pub const GL_SHORT: U32 = 0x1402u32
+pub const GL_UNSIGNED_SHORT: U32 = 0x1403u32
+pub const GL_INT: U32 = 0x1404u32
+pub const GL_UNSIGNED_INT: U32 = 0x1405u32
+pub const GL_FLOAT: U32 = 0x1406u32
+pub const GL_DOUBLE: U32 = 0x140Au32
+
+// Buffer targets & usage hints
+pub const GL_ARRAY_BUFFER: U32 = 0x8892u32
+pub const GL_ELEMENT_ARRAY_BUFFER: U32 = 0x8893u32
+pub const GL_UNIFORM_BUFFER: U32 = 0x8A11u32
+pub const GL_SHADER_STORAGE_BUFFER: U32 = 0x90D2u32
+pub const GL_STREAM_DRAW: U32 = 0x88E0u32
+pub const GL_STATIC_DRAW: U32 = 0x88E4u32
+pub const GL_DYNAMIC_DRAW: U32 = 0x88E8u32
+
+// Shader types & query pnames
+pub const GL_FRAGMENT_SHADER: U32 = 0x8B30u32
+pub const GL_VERTEX_SHADER: U32 = 0x8B31u32
+pub const GL_GEOMETRY_SHADER: U32 = 0x8DD9u32
+pub const GL_COMPUTE_SHADER: U32 = 0x91B9u32
+pub const GL_COMPILE_STATUS: U32 = 0x8B81u32
+pub const GL_LINK_STATUS: U32 = 0x8B82u32
+pub const GL_INFO_LOG_LENGTH: U32 = 0x8B84u32
+
+// Textures & pixel formats
+pub const GL_TEXTURE_2D: U32 = 0x0DE1u32
+pub const GL_TEXTURE0: U32 = 0x84C0u32
+pub const GL_RED: U32 = 0x1903u32
+pub const GL_RGB: U32 = 0x1907u32
+pub const GL_RGBA: U32 = 0x1908u32
+pub const GL_RGBA8: U32 = 0x8058u32
+pub const GL_TEXTURE_MAG_FILTER: U32 = 0x2800u32
+pub const GL_TEXTURE_MIN_FILTER: U32 = 0x2801u32
+pub const GL_TEXTURE_WRAP_S: U32 = 0x2802u32
+pub const GL_TEXTURE_WRAP_T: U32 = 0x2803u32
+pub const GL_NEAREST: I32 = 0x2600 as I32
+pub const GL_LINEAR: I32 = 0x2601 as I32
+pub const GL_REPEAT: I32 = 0x2901 as I32
+pub const GL_CLAMP_TO_EDGE: I32 = 0x812F as I32
+
+// Pipeline state & string queries
+pub const GL_DEPTH_TEST: U32 = 0x0B71u32
+pub const GL_BLEND: U32 = 0x0BE2u32
+pub const GL_CULL_FACE: U32 = 0x0B44u32
+pub const GL_SRC_ALPHA: U32 = 0x0302u32
+pub const GL_ONE_MINUS_SRC_ALPHA: U32 = 0x0303u32
+pub const GL_VENDOR: U32 = 0x1F00u32
+pub const GL_RENDERER: U32 = 0x1F01u32
+pub const GL_VERSION: U32 = 0x1F02u32
+
+/// Returns the canonical OpenGL symbolic name for a `GLenum` error code.
+pub fun GlErrorToString(code: U32) -> String {
+	if code == GL_NO_ERROR { return "GL_NO_ERROR" }
+	if code == GL_INVALID_ENUM { return "GL_INVALID_ENUM" }
+	if code == GL_INVALID_VALUE { return "GL_INVALID_VALUE" }
+	if code == GL_INVALID_OPERATION { return "GL_INVALID_OPERATION" }
+	if code == GL_STACK_OVERFLOW { return "GL_STACK_OVERFLOW" }
+	if code == GL_STACK_UNDERFLOW { return "GL_STACK_UNDERFLOW" }
+	if code == GL_OUT_OF_MEMORY { return "GL_OUT_OF_MEMORY" }
+	if code == GL_INVALID_FRAMEBUFFER_OPERATION {
+		return "GL_INVALID_FRAMEBUFFER_OPERATION"
+	}
+	"GL_ERROR(" + (code as I64).ToString() + ")"
+}

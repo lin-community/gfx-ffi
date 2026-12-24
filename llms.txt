@@ -27,20 +27,79 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun GfxError.GlError(code: U32, message: String) -> GfxError`
 - `pub fun GfxError.UnsupportedPlatform(message: String) -> GfxError`
 - `pub fun GfxError.ToString(self) -> String`
-- `pub struct GfxCachedSymbol { pub found: Bool pub ptr: Option[*ffi.CVoid] }` — Cached result of a dynamic symbol lookup (including negative caching of missing symbols).
-- `pub struct GfxSymbolCache { /* private fields */ }` — Shared symbol lookup cache used by `GlLoader`, `VkEntry`, and `VkInstance` to avoid repeated dynamic symbol/callback lookups.
-- `pub fun GfxSymbolCache.New() -> GfxSymbolCache` — Creates an empty symbol cache.
-- `pub fun GfxSymbolCache.Len(self) -> I64` — Returns the number of cached symbol lookups (hits and misses).
-- `pub fun GfxSymbolCache.Has(self, key: String) -> Bool` — Returns `true` if `key` has been cached.
-- `pub fun GfxSymbolCache.Lookup(self, key: String) -> Option[GfxCachedSymbol]` — Looks up a previously cached symbol result.
-- `pub fun GfxSymbolCache.Store(self, key: String, found: Bool, ptr: Option[*ffi.CVoid])` — Stores a symbol lookup result under `key`.
-- `pub fun GfxSymbolCache.RemovePrefix(var self, prefix: String)` — Deletes every cached entry whose key starts with `prefix`.
-- `pub fun GfxSymbolCache.Clear(var self)` — Clears all cached entries.
-- `pub fun HostOsName() -> String` — Returns the normalized host OS identifier (`"windows"`, `"macos"`, or `"linux"`).
-- `pub fun ResolveVulkanLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String]` — Resolves ordered Vulkan shared library search candidates for `osName`.
-- `pub fun ResolveOpenGlLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String]` — Resolves ordered OpenGL shared library search candidates for `osName`.
-- `pub fun CandidateVulkanLibraryPaths(overridePath: String) -> List[String]` — Returns candidate Vulkan shared library paths for the current host,
-- `pub fun CandidateOpenGlLibraryPaths(overridePath: String) -> List[String]` — Returns candidate OpenGL shared library paths for the current host,
+- `pub enum VertexAttribFormat { Float Vec2 Vec3 Vec4 Int UInt UByte4Norm }` — Vertex attribute element formats shared across OpenGL 4.6 and Vulkan 1.3 pipelines.
+- `pub fun VertexAttribFormat.ComponentCount(self) -> I32` — Number of scalar components per attribute (1..4).
+- `pub fun VertexAttribFormat.ByteSize(self) -> I64` — Byte size of one vertex attribute element.
+- `pub fun VertexAttribFormat.GlType(self) -> U32` — Corresponding OpenGL `GLenum` component type.
+- `pub fun VertexAttribFormat.IsNormalized(self) -> Bool` — Whether OpenGL `glVertexAttribPointer` should normalize fixed-point values into `[0, 1]`.
+- `pub fun VertexAttribFormat.VkFormat(self) -> I32` — Corresponding Vulkan `VkFormat` integer code.
+- `pub struct VertexAttribute { pub location: U32 pub name: String pub format: VertexAttribFormat pub offset: I64 }` — A single interleaved attribute inside a `VertexLayout`.
+- `pub struct VertexLayout { pub attributes: List[VertexAttribute] pub stride: I64 }` — Pure-Lin interleaved vertex buffer layout computing attribute byte offsets and total stride.
+- `pub fun VertexLayout.New() -> VertexLayout` — Creates an empty `VertexLayout` with zero stride.
+- `pub fun VertexLayout.Push(self, location: U32, name: String, format: VertexAttribFormat) -> VertexLayout` — Appends an attribute at `location` and advances `stride` by `format.ByteSize()`.
+- `pub fun VertexLayout.Pad(self, bytes: I64) -> VertexLayout` — Appends manual padding bytes (useful for std140/4-byte alignment).
+- `pub fun VertexLayout.Stride(self) -> I64` — Returns the total byte stride of one vertex.
+- `pub fun VertexLayout.AttributeCount(self) -> I64` — Returns the number of configured vertex attributes.
+- `pub fun VertexLayout.ApplyToGl(self, api: GlApi) -> Result[Unit,GfxError]` — Binds all attributes in this layout on the currently bound OpenGL VAO.
+- `pub struct Vec3F32 { pub x: F32 pub y: F32 pub z: F32 }` — 3-component single-precision vector for `Mat4` point transformations.
+- `pub fun Vec3F32.New(x: F32, y: F32, z: F32) -> Vec3F32`
+- `pub struct Mat4 { pub m: Array[F32,16] }` — Column-major 4x4 `F32` matrix matching OpenGL & Vulkan GLSL `mat4` memory layout (`m[col * 4 + row]`).
+- `pub fun Mat4.Zero() -> Mat4` — Returns the 4x4 zero matrix.
+- `pub fun Mat4.Identity() -> Mat4` — Returns the 4x4 identity matrix.
+- `pub fun Mat4.Get(self, col: I64, row: I64) -> F32` — Reads the element at `(col, row)` (0-indexed).
+- `pub fun Mat4.Translation(tx: F32, ty: F32, tz: F32) -> Mat4` — Returns a translation matrix shifting points by `(tx, ty, tz)`.
+- `pub fun Mat4.Scale(sx: F32, sy: F32, sz: F32) -> Mat4` — Returns a non-uniform scaling matrix `(sx, sy, sz)`.
+- `pub fun Mat4.RotationZ(angleRad: F64) -> Mat4` — Returns a right-handed rotation matrix around the Z axis by `angleRad` radians.
+- `pub fun Mat4.RotationY(angleRad: F64) -> Mat4` — Returns a right-handed rotation matrix around the Y axis by `angleRad` radians.
+- `pub fun Mat4.Ortho(left: F32, right: F32, bottom: F32, top: F32, near: F32, far: F32) -> Mat4` — Returns a right-handed OpenGL orthographic projection matrix (`z in [-1, 1]`).
+- `pub fun Mat4.Perspective(fovYRad: F64, aspect: F32, near: F32, far: F32) -> Mat4` — Returns a right-handed OpenGL perspective projection matrix (`fovYRad` vertical FOV, `z in [-1, 1]`).
+- `pub fun Mat4.Mul(self, other: Mat4) -> Mat4` — Multiplies two column-major 4x4 matrices (`self * other`).
+- `pub fun Mat4.Transpose(self) -> Mat4` — Returns the transpose of this matrix.
+- `pub fun Mat4.TransformPoint(self, p: Vec3F32) -> Vec3F32` — Transforms a 3D point `(x, y, z, 1)` by this matrix (with perspective divide when `w != 0`).
+- `pub fun GlApi.Empty() -> GlApi` — Constructs an empty/unloaded `GlApi` (all function slots `.None`).
+- `pub fun GlApi.GetError(self) -> Result[U32,GfxError]`
+- `pub fun GlApi.CheckError(self, context: String) -> Result[Unit,GfxError]`
+- `pub fun GlApi.Viewport(self, x: I32, y: I32, width: I32, height: I32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.ClearColor(self, r: F32, g: F32, b: F32, a: F32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.Clear(self, mask: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.Enable(self, cap: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.Disable(self, cap: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.BlendFunc(self, sfactor: U32, dfactor: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GetString(self, name: U32) -> Result[String,GfxError]`
+- `pub fun GlApi.GenBuffer(self) -> Result[U32,GfxError]`
+- `pub fun GlApi.DeleteBuffer(self, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.BindBuffer(self, target: U32, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.BufferData(self, target: U32, sizeBytes: I64, data: Option[*ffi.CVoid], usage: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GenVertexArray(self) -> Result[U32,GfxError]`
+- `pub fun GlApi.DeleteVertexArray(self, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.BindVertexArray(self, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.EnableVertexAttribArray(self, index: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.VertexAttribPointer(self, index: U32, size: I32, typ: U32, normalized: Bool, stride: I32, offsetBytes: I64) -> Result[Unit,GfxError]`
+- `pub fun GlApi.CreateShader(self, shaderType: U32) -> Result[U32,GfxError]`
+- `pub fun GlApi.ShaderSource(self, shader: U32, source: String) -> Result[Unit,GfxError]`
+- `pub fun GlApi.CompileShader(self, shader: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GetShaderiv(self, shader: U32, pname: U32) -> Result[I32,GfxError]`
+- `pub fun GlApi.DeleteShader(self, shader: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.CreateProgram(self) -> Result[U32,GfxError]`
+- `pub fun GlApi.AttachShader(self, program: U32, shader: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.LinkProgram(self, program: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GetProgramiv(self, program: U32, pname: U32) -> Result[I32,GfxError]`
+- `pub fun GlApi.UseProgram(self, program: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.DeleteProgram(self, program: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GetUniformLocation(self, program: U32, name: String) -> Result[I32,GfxError]`
+- `pub fun GlApi.Uniform1i(self, location: I32, v0: I32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.Uniform1f(self, location: I32, v0: F32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.Uniform3f(self, location: I32, v0: F32, v1: F32, v2: F32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.Uniform4f(self, location: I32, v0: F32, v1: F32, v2: F32, v3: F32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.UniformMatrix4fv(self, location: I32, transpose: Bool, mat: Mat4) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GenTexture(self) -> Result[U32,GfxError]`
+- `pub fun GlApi.DeleteTexture(self, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.BindTexture(self, target: U32, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.ActiveTexture(self, unit: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.TexParameteri(self, target: U32, pname: U32, param: I32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.TexImage2D(self, target: U32, level: I32, internalFormat: I32, width: I32, height: I32, border: I32, format: U32, typ: U32, pixels: Option[*ffi.CVoid]) -> Result[Unit,GfxError]`
+- `pub fun GlApi.DrawArrays(self, mode: U32, first: I32, count: I32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.DrawElements(self, mode: U32, count: I32, indexType: U32, offsetBytes: I64) -> Result[Unit,GfxError]`
 - `pub const GL_NO_ERROR: U32`
 - `pub const GL_INVALID_ENUM: U32`
 - `pub const GL_INVALID_VALUE: U32`
@@ -106,35 +165,6 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub const GL_RENDERER: U32`
 - `pub const GL_VERSION: U32`
 - `pub fun GlErrorToString(code: U32) -> String` — Returns the canonical OpenGL symbolic name for a `GLenum` error code.
-- `pub enum VertexAttribFormat { Float Vec2 Vec3 Vec4 Int UInt UByte4Norm }` — Vertex attribute element formats shared across OpenGL 4.6 and Vulkan 1.3 pipelines.
-- `pub fun VertexAttribFormat.ComponentCount(self) -> I32` — Number of scalar components per attribute (1..4).
-- `pub fun VertexAttribFormat.ByteSize(self) -> I64` — Byte size of one vertex attribute element.
-- `pub fun VertexAttribFormat.GlType(self) -> U32` — Corresponding OpenGL `GLenum` component type.
-- `pub fun VertexAttribFormat.IsNormalized(self) -> Bool` — Whether OpenGL `glVertexAttribPointer` should normalize fixed-point values into `[0, 1]`.
-- `pub fun VertexAttribFormat.VkFormat(self) -> I32` — Corresponding Vulkan `VkFormat` integer code.
-- `pub struct VertexAttribute { pub location: U32 pub name: String pub format: VertexAttribFormat pub offset: I64 }` — A single interleaved attribute inside a `VertexLayout`.
-- `pub struct VertexLayout { pub attributes: List[VertexAttribute] pub stride: I64 }` — Pure-Lin interleaved vertex buffer layout computing attribute byte offsets and total stride.
-- `pub fun VertexLayout.New() -> VertexLayout` — Creates an empty `VertexLayout` with zero stride.
-- `pub fun VertexLayout.Push(self, location: U32, name: String, format: VertexAttribFormat) -> VertexLayout` — Appends an attribute at `location` and advances `stride` by `format.ByteSize()`.
-- `pub fun VertexLayout.Pad(self, bytes: I64) -> VertexLayout` — Appends manual padding bytes (useful for std140/4-byte alignment).
-- `pub fun VertexLayout.Stride(self) -> I64` — Returns the total byte stride of one vertex.
-- `pub fun VertexLayout.AttributeCount(self) -> I64` — Returns the number of configured vertex attributes.
-- `pub fun VertexLayout.ApplyToGl(self, api: GlApi) -> Result[Unit,GfxError]` — Binds all attributes in this layout on the currently bound OpenGL VAO.
-- `pub struct Vec3F32 { pub x: F32 pub y: F32 pub z: F32 }` — 3-component single-precision vector for `Mat4` point transformations.
-- `pub fun Vec3F32.New(x: F32, y: F32, z: F32) -> Vec3F32`
-- `pub struct Mat4 { pub m: Array[F32,16] }` — Column-major 4x4 `F32` matrix matching OpenGL & Vulkan GLSL `mat4` memory layout (`m[col * 4 + row]`).
-- `pub fun Mat4.Zero() -> Mat4` — Returns the 4x4 zero matrix.
-- `pub fun Mat4.Identity() -> Mat4` — Returns the 4x4 identity matrix.
-- `pub fun Mat4.Get(self, col: I64, row: I64) -> F32` — Reads the element at `(col, row)` (0-indexed).
-- `pub fun Mat4.Translation(tx: F32, ty: F32, tz: F32) -> Mat4` — Returns a translation matrix shifting points by `(tx, ty, tz)`.
-- `pub fun Mat4.Scale(sx: F32, sy: F32, sz: F32) -> Mat4` — Returns a non-uniform scaling matrix `(sx, sy, sz)`.
-- `pub fun Mat4.RotationZ(angleRad: F64) -> Mat4` — Returns a right-handed rotation matrix around the Z axis by `angleRad` radians.
-- `pub fun Mat4.RotationY(angleRad: F64) -> Mat4` — Returns a right-handed rotation matrix around the Y axis by `angleRad` radians.
-- `pub fun Mat4.Ortho(left: F32, right: F32, bottom: F32, top: F32, near: F32, far: F32) -> Mat4` — Returns a right-handed OpenGL orthographic projection matrix (`z in [-1, 1]`).
-- `pub fun Mat4.Perspective(fovYRad: F64, aspect: F32, near: F32, far: F32) -> Mat4` — Returns a right-handed OpenGL perspective projection matrix (`fovYRad` vertical FOV, `z in [-1, 1]`).
-- `pub fun Mat4.Mul(self, other: Mat4) -> Mat4` — Multiplies two column-major 4x4 matrices (`self * other`).
-- `pub fun Mat4.Transpose(self) -> Mat4` — Returns the transpose of this matrix.
-- `pub fun Mat4.TransformPoint(self, p: Vec3F32) -> Vec3F32` — Transforms a 3D point `(x, y, z, 1)` by this matrix (with perspective divide when `w != 0`).
 - `pub struct GlLoader { /* private fields */ }` — OpenGL procedure loader backed by either a dynamic OS OpenGL shared library or a user-supplied
 - `pub struct GlApi { pub glGetError: Option[ffi.CFunc[Func()->U32]] pub glViewport: Option[ffi.CFunc[Func(I32,I32,I32,I32)->Unit]] pub glClearColor: Option[ffi.CFunc[Func(F32,F32,F32,F32)->Unit]] pub glClear: Option[ffi.CFunc[Func(U32)->Unit]] pub glEnable: Option[ffi.CFunc[Func(U32)->Unit]] pub glDisable: Option[ffi.CFunc[Func(U32)->Unit]] pub glBlendFunc: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glGetString: Option[ffi.CFunc[Func(U32)->Option[*U8]]] pub glGenBuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteBuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindBuffer: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glBufferData: Option[ffi.CFunc[Func(U32,ISize,Option[*ffi.CVoid],U32)->Unit]] pub glGenVertexArrays: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteVertexArrays: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindVertexArray: Option[ffi.CFunc[Func(U32)->Unit]] pub glEnableVertexAttribArray: Option[ffi.CFunc[Func(U32)->Unit]] pub glVertexAttribPointer: Option[ffi.CFunc[Func(U32,I32,U32,U8,I32,USize)->Unit]] pub glCreateShader: Option[ffi.CFunc[Func(U32)->U32]] pub glShaderSource: Option[ffi.CFunc[Func(U32,I32,*USize,Option[*I32])->Unit]] pub glCompileShader: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetShaderiv: Option[ffi.CFunc[Func(U32,U32,*I32)->Unit]] pub glDeleteShader: Option[ffi.CFunc[Func(U32)->Unit]] pub glCreateProgram: Option[ffi.CFunc[Func()->U32]] pub glAttachShader: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glLinkProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetProgramiv: Option[ffi.CFunc[Func(U32,U32,*I32)->Unit]] pub glUseProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glDeleteProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetUniformLocation: Option[ffi.CFunc[Func(U32,*U8)->I32]] pub glUniform1i: Option[ffi.CFunc[Func(I32,I32)->Unit]] pub glUniform1f: Option[ffi.CFunc[Func(I32,F32)->Unit]] pub glUniform3f: Option[ffi.CFunc[Func(I32,F32,F32,F32)->Unit]] pub glUniform4f: Option[ffi.CFunc[Func(I32,F32,F32,F32,F32)->Unit]] pub glUniformMatrix4fv: Option[ffi.CFunc[Func(I32,I32,U8,*F32)->Unit]] pub glGenTextures: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteTextures: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindTexture: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glActiveTexture: Option[ffi.CFunc[Func(U32)->Unit]] pub glTexParameteri: Option[ffi.CFunc[Func(U32,U32,I32)->Unit]] pub glTexImage2D: Option[ffi.CFunc[Func(U32,I32,I32,I32,I32,I32,U32,U32,Option[*ffi.CVoid])->Unit]] pub glDrawArrays: Option[ffi.CFunc[Func(U32,I32,I32)->Unit]] pub glDrawElements: Option[ffi.CFunc[Func(U32,I32,U32,USize)->Unit]] }` — Dynamically resolved OpenGL 4.6 function table covering buffers, VAOs, shaders, programs,
 - `pub fun GlLoader.Open() -> Result[GlLoader,GfxError]` — Opens the platform OpenGL shared library using `LIN_OPENGL_LIB` and standard platform paths.
@@ -147,50 +177,20 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun GlLoader.ClearSymbolCache(self)` — Clears the loader's symbol lookup cache.
 - `pub fun GlLoader.LoadApi(self) -> Result[GlApi,GfxError]` — Resolves OpenGL 4.6 symbols into a `GlApi` table.
 - `pub fun GlLoader.Close(var self)` — Closes the underlying dynamic library handle (if opened from disk).
-- `pub fun GlApi.Empty() -> GlApi` — Constructs an empty/unloaded `GlApi` (all function slots `.None`).
-- `pub fun GlApi.GetError(self) -> Result[U32,GfxError]`
-- `pub fun GlApi.CheckError(self, context: String) -> Result[Unit,GfxError]`
-- `pub fun GlApi.Viewport(self, x: I32, y: I32, width: I32, height: I32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.ClearColor(self, r: F32, g: F32, b: F32, a: F32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.Clear(self, mask: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.Enable(self, cap: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.Disable(self, cap: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.BlendFunc(self, sfactor: U32, dfactor: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.GetString(self, name: U32) -> Result[String,GfxError]`
-- `pub fun GlApi.GenBuffer(self) -> Result[U32,GfxError]`
-- `pub fun GlApi.DeleteBuffer(self, id: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.BindBuffer(self, target: U32, id: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.BufferData(self, target: U32, sizeBytes: I64, data: Option[*ffi.CVoid], usage: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.GenVertexArray(self) -> Result[U32,GfxError]`
-- `pub fun GlApi.DeleteVertexArray(self, id: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.BindVertexArray(self, id: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.EnableVertexAttribArray(self, index: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.VertexAttribPointer(self, index: U32, size: I32, typ: U32, normalized: Bool, stride: I32, offsetBytes: I64) -> Result[Unit,GfxError]`
-- `pub fun GlApi.CreateShader(self, shaderType: U32) -> Result[U32,GfxError]`
-- `pub fun GlApi.ShaderSource(self, shader: U32, source: String) -> Result[Unit,GfxError]`
-- `pub fun GlApi.CompileShader(self, shader: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.GetShaderiv(self, shader: U32, pname: U32) -> Result[I32,GfxError]`
-- `pub fun GlApi.DeleteShader(self, shader: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.CreateProgram(self) -> Result[U32,GfxError]`
-- `pub fun GlApi.AttachShader(self, program: U32, shader: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.LinkProgram(self, program: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.GetProgramiv(self, program: U32, pname: U32) -> Result[I32,GfxError]`
-- `pub fun GlApi.UseProgram(self, program: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.DeleteProgram(self, program: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.GetUniformLocation(self, program: U32, name: String) -> Result[I32,GfxError]`
-- `pub fun GlApi.Uniform1i(self, location: I32, v0: I32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.Uniform1f(self, location: I32, v0: F32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.Uniform3f(self, location: I32, v0: F32, v1: F32, v2: F32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.Uniform4f(self, location: I32, v0: F32, v1: F32, v2: F32, v3: F32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.UniformMatrix4fv(self, location: I32, transpose: Bool, mat: Mat4) -> Result[Unit,GfxError]`
-- `pub fun GlApi.GenTexture(self) -> Result[U32,GfxError]`
-- `pub fun GlApi.DeleteTexture(self, id: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.BindTexture(self, target: U32, id: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.ActiveTexture(self, unit: U32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.TexParameteri(self, target: U32, pname: U32, param: I32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.TexImage2D(self, target: U32, level: I32, internalFormat: I32, width: I32, height: I32, border: I32, format: U32, typ: U32, pixels: Option[*ffi.CVoid]) -> Result[Unit,GfxError]`
-- `pub fun GlApi.DrawArrays(self, mode: U32, first: I32, count: I32) -> Result[Unit,GfxError]`
-- `pub fun GlApi.DrawElements(self, mode: U32, count: I32, indexType: U32, offsetBytes: I64) -> Result[Unit,GfxError]`
+- `pub struct GfxCachedSymbol { pub found: Bool pub ptr: Option[*ffi.CVoid] }` — Cached result of a dynamic symbol lookup (including negative caching of missing symbols).
+- `pub struct GfxSymbolCache { /* private fields */ }` — Shared symbol lookup cache used by `GlLoader`, `VkEntry`, and `VkInstance` to avoid repeated dynamic symbol/callback lookups.
+- `pub fun GfxSymbolCache.New() -> GfxSymbolCache` — Creates an empty symbol cache.
+- `pub fun GfxSymbolCache.Len(self) -> I64` — Returns the number of cached symbol lookups (hits and misses).
+- `pub fun GfxSymbolCache.Has(self, key: String) -> Bool` — Returns `true` if `key` has been cached.
+- `pub fun GfxSymbolCache.Lookup(self, key: String) -> Option[GfxCachedSymbol]` — Looks up a previously cached symbol result.
+- `pub fun GfxSymbolCache.Store(self, key: String, found: Bool, ptr: Option[*ffi.CVoid])` — Stores a symbol lookup result under `key`.
+- `pub fun GfxSymbolCache.RemovePrefix(var self, prefix: String)` — Deletes every cached entry whose key starts with `prefix`.
+- `pub fun GfxSymbolCache.Clear(var self)` — Clears all cached entries.
+- `pub fun HostOsName() -> String` — Returns the normalized host OS identifier (`"windows"`, `"macos"`, or `"linux"`).
+- `pub fun ResolveVulkanLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String]` — Resolves ordered Vulkan shared library search candidates for `osName`.
+- `pub fun ResolveOpenGlLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String]` — Resolves ordered OpenGL shared library search candidates for `osName`.
+- `pub fun CandidateVulkanLibraryPaths(overridePath: String) -> List[String]` — Returns candidate Vulkan shared library paths for the current host,
+- `pub fun CandidateOpenGlLibraryPaths(overridePath: String) -> List[String]` — Returns candidate OpenGL shared library paths for the current host,
 - `pub fun VK_MAKE_API_VERSION(variant: U32, major: U32, minor: U32, patch: U32) -> U32` — Packs Vulkan `(variant, major, minor, patch)` version numbers into a 32-bit `VK_MAKE_API_VERSION` value.
 - `pub fun VK_API_VERSION_VARIANT(version: U32) -> U32` — Extracts the 3-bit API variant field from a packed Vulkan API version.
 - `pub fun VK_API_VERSION_MAJOR(version: U32) -> U32` — Extracts the 7-bit major version field from a packed Vulkan API version.
@@ -280,28 +280,8 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub const VK_SHARING_MODE_EXCLUSIVE: U32`
 - `pub const VK_SHARING_MODE_CONCURRENT: U32`
 - `pub const VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR: U32`
-- `pub struct VkOffset2D { pub x: I32 pub y: I32 }` — C ABI layout matching `VkOffset2D`.
-- `pub fun VkOffset2D.New(x: I32, y: I32) -> VkOffset2D` — Creates a `VkOffset2D` with `(x, y)`.
-- `pub struct VkExtent2D { pub width: U32 pub height: U32 }` — C ABI layout matching `VkExtent2D`.
-- `pub fun VkExtent2D.New(width: U32, height: U32) -> VkExtent2D` — Creates a `VkExtent2D` with `(width, height)`.
-- `pub struct VkExtent3D { pub width: U32 pub height: U32 pub depth: U32 }` — C ABI layout matching `VkExtent3D`.
-- `pub fun VkExtent3D.New(width: U32, height: U32, depth: U32) -> VkExtent3D` — Creates a `VkExtent3D` with `(width, height, depth)`.
-- `pub struct VkRect2D { pub offset: VkOffset2D pub extent: VkExtent2D }` — C ABI layout matching `VkRect2D`.
-- `pub fun VkRect2D.New(offsetX: I32, offsetY: I32, width: U32, height: U32) -> VkRect2D` — Creates a `VkRect2D` from offset and extent components.
-- `pub struct VkViewport { pub x: F32 pub y: F32 pub width: F32 pub height: F32 pub minDepth: F32 pub maxDepth: F32 }` — C ABI layout matching `VkViewport`.
-- `pub fun VkViewport.New(x: F32, y: F32, width: F32, height: F32) -> VkViewport` — Creates a `VkViewport` with depth range `[0.0, 1.0]`.
-- `pub struct VkClearColorValue { pub r: F32 pub g: F32 pub b: F32 pub a: F32 }` — C ABI layout matching `VkClearColorValue` (float32 RGBA view, 16 bytes).
-- `pub fun VkClearColorValue.New(r: F32, g: F32, b: F32, a: F32) -> VkClearColorValue` — Creates a `VkClearColorValue` with RGBA float components.
-- `pub struct VkApplicationInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub pApplicationName: Option[*U8] pub applicationVersion: U32 pub pEngineName: Option[*U8] pub engineVersion: U32 pub apiVersion: U32 }` — C ABI layout matching `VkApplicationInfo`.
-- `pub fun VkApplicationInfo.New(appName: Option[*U8], engineName: Option[*U8], appVersion: U32, engineVersion: U32, apiVersion: U32) -> VkApplicationInfo` — Creates a reusable `VkApplicationInfo` with explicit application/engine name pointers.
-- `pub struct VkInstanceCreateInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub flags: U32 pub pApplicationInfo: Option[*VkApplicationInfo] pub enabledLayerCount: U32 pub ppEnabledLayerNames: Option[*ffi.CVoid] pub enabledExtensionCount: U32 pub ppEnabledExtensionNames: Option[*ffi.CVoid] }` — C ABI layout matching `VkInstanceCreateInfo`.
-- `pub fun VkInstanceCreateInfo.New(appInfo: Option[*VkApplicationInfo]) -> VkInstanceCreateInfo` — Creates a `VkInstanceCreateInfo` referencing `appInfo` with no layers or extensions.
-- `pub struct VkBufferCreateInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub flags: U32 pub size: U64 pub usage: U32 pub sharingMode: U32 pub queueFamilyIndexCount: U32 pub pQueueFamilyIndices: Option[*U32] }` — C ABI layout matching `VkBufferCreateInfo`.
-- `pub fun VkBufferCreateInfo.New(size: U64, usage: U32) -> VkBufferCreateInfo` — Creates an exclusive-sharing `VkBufferCreateInfo` for `size` bytes with `usage` flags.
-- `pub struct VkSubmitInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub waitSemaphoreCount: U32 pub pWaitSemaphores: Option[*U64] pub pWaitDstStageMask: Option[*U32] pub commandBufferCount: U32 pub pCommandBuffers: Option[*ffi.CVoid] pub signalSemaphoreCount: U32 pub pSignalSemaphores: Option[*U64] }` — C ABI layout matching `VkSubmitInfo`.
-- `pub fun VkSubmitInfo.New(commandBuffers: Option[*ffi.CVoid], commandBufferCount: U32, signalSemaphores: Option[*U64], signalCount: U32) -> VkSubmitInfo` — Creates a submit descriptor with one command buffer and signal semaphore pointer.
 - `pub struct VkEntry { /* private fields */ }` — Dynamically loaded Vulkan 1.3 global entry points.
-- `pub struct VkInstance { /* private fields */ }` — C ABI layout matching `VkInstanceCreateInfo`.
+- `pub struct VkInstance { /* private fields */ }` — Handle to a created `VkInstance` with resolved instance-level commands.
 - `pub fun VkEntry.Load() -> Result[VkEntry,GfxError]` — Dynamically loads the Vulkan loader shared library using `LIN_VULKAN_LIB` and standard platform paths.
 - `pub fun VkEntry.LoadFrom(path: String) -> Result[VkEntry,GfxError]` — Dynamically loads the Vulkan loader shared library from an explicit file `path`.
 - `pub fun VkEntry.IsAvailable() -> Bool` — Returns `true` if a Vulkan shared library can be dynamically loaded on this host.
@@ -322,4 +302,24 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun VkInstance.IsDestroyed(self) -> Bool` — Returns `true` once `Destroy` has completed (including on any value copy).
 - `pub fun VkInstance.EnumeratePhysicalDevices(self) -> Result[List[*ffi.CVoid],GfxError]` — Enumerates physical GPU device handles visible to this instance.
 - `pub fun VkInstance.Destroy(var self)` — Destroys this `VkInstance` via `vkDestroyInstance`.
+- `pub struct VkOffset2D { pub x: I32 pub y: I32 }` — C ABI layout matching `VkOffset2D`.
+- `pub fun VkOffset2D.New(x: I32, y: I32) -> VkOffset2D` — Creates a `VkOffset2D` with `(x, y)`.
+- `pub struct VkExtent2D { pub width: U32 pub height: U32 }` — C ABI layout matching `VkExtent2D`.
+- `pub fun VkExtent2D.New(width: U32, height: U32) -> VkExtent2D` — Creates a `VkExtent2D` with `(width, height)`.
+- `pub struct VkExtent3D { pub width: U32 pub height: U32 pub depth: U32 }` — C ABI layout matching `VkExtent3D`.
+- `pub fun VkExtent3D.New(width: U32, height: U32, depth: U32) -> VkExtent3D` — Creates a `VkExtent3D` with `(width, height, depth)`.
+- `pub struct VkRect2D { pub offset: VkOffset2D pub extent: VkExtent2D }` — C ABI layout matching `VkRect2D`.
+- `pub fun VkRect2D.New(offsetX: I32, offsetY: I32, width: U32, height: U32) -> VkRect2D` — Creates a `VkRect2D` from offset and extent components.
+- `pub struct VkViewport { pub x: F32 pub y: F32 pub width: F32 pub height: F32 pub minDepth: F32 pub maxDepth: F32 }` — C ABI layout matching `VkViewport`.
+- `pub fun VkViewport.New(x: F32, y: F32, width: F32, height: F32) -> VkViewport` — Creates a `VkViewport` with depth range `[0.0, 1.0]`.
+- `pub struct VkClearColorValue { pub r: F32 pub g: F32 pub b: F32 pub a: F32 }` — C ABI layout matching `VkClearColorValue` (float32 RGBA view, 16 bytes).
+- `pub fun VkClearColorValue.New(r: F32, g: F32, b: F32, a: F32) -> VkClearColorValue` — Creates a `VkClearColorValue` with RGBA float components.
+- `pub struct VkApplicationInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub pApplicationName: Option[*U8] pub applicationVersion: U32 pub pEngineName: Option[*U8] pub engineVersion: U32 pub apiVersion: U32 }` — C ABI layout matching `VkApplicationInfo`.
+- `pub fun VkApplicationInfo.New(appName: Option[*U8], engineName: Option[*U8], appVersion: U32, engineVersion: U32, apiVersion: U32) -> VkApplicationInfo` — Creates a reusable `VkApplicationInfo` with explicit application/engine name pointers.
+- `pub struct VkInstanceCreateInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub flags: U32 pub pApplicationInfo: Option[*VkApplicationInfo] pub enabledLayerCount: U32 pub ppEnabledLayerNames: Option[*ffi.CVoid] pub enabledExtensionCount: U32 pub ppEnabledExtensionNames: Option[*ffi.CVoid] }` — C ABI layout matching `VkInstanceCreateInfo`.
+- `pub fun VkInstanceCreateInfo.New(appInfo: Option[*VkApplicationInfo]) -> VkInstanceCreateInfo` — Creates a `VkInstanceCreateInfo` referencing `appInfo` with no layers or extensions.
+- `pub struct VkBufferCreateInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub flags: U32 pub size: U64 pub usage: U32 pub sharingMode: U32 pub queueFamilyIndexCount: U32 pub pQueueFamilyIndices: Option[*U32] }` — C ABI layout matching `VkBufferCreateInfo`.
+- `pub fun VkBufferCreateInfo.New(size: U64, usage: U32) -> VkBufferCreateInfo` — Creates an exclusive-sharing `VkBufferCreateInfo` for `size` bytes with `usage` flags.
+- `pub struct VkSubmitInfo { pub sType: U32 pub pNext: Option[*ffi.CVoid] pub waitSemaphoreCount: U32 pub pWaitSemaphores: Option[*U64] pub pWaitDstStageMask: Option[*U32] pub commandBufferCount: U32 pub pCommandBuffers: Option[*ffi.CVoid] pub signalSemaphoreCount: U32 pub pSignalSemaphores: Option[*U64] }` — C ABI layout matching `VkSubmitInfo`.
+- `pub fun VkSubmitInfo.New(commandBuffers: Option[*ffi.CVoid], commandBufferCount: U32, signalSemaphores: Option[*U64], signalCount: U32) -> VkSubmitInfo` — Creates a submit descriptor with one command buffer and signal semaphore pointer.
 

@@ -1,0 +1,527 @@
+//! Safe wrapper methods on `GlApi` dispatching to dynamically resolved OpenGL 4.6 entry points.
+
+import core.ffi
+import std.alloc
+import std.ffi as sffi
+
+def GlApi {
+	/// Constructs an empty/unloaded `GlApi` (all function slots `.None`).
+	pub fun Empty() -> GlApi {
+		GlApi{
+			glGetError: .None
+			glViewport: .None
+			glClearColor: .None
+			glClear: .None
+			glEnable: .None
+			glDisable: .None
+			glBlendFunc: .None
+			glGetString: .None
+			glGenBuffers: .None
+			glDeleteBuffers: .None
+			glBindBuffer: .None
+			glBufferData: .None
+			glGenVertexArrays: .None
+			glDeleteVertexArrays: .None
+			glBindVertexArray: .None
+			glEnableVertexAttribArray: .None
+			glVertexAttribPointer: .None
+			glCreateShader: .None
+			glShaderSource: .None
+			glCompileShader: .None
+			glGetShaderiv: .None
+			glDeleteShader: .None
+			glCreateProgram: .None
+			glAttachShader: .None
+			glLinkProgram: .None
+			glGetProgramiv: .None
+			glUseProgram: .None
+			glDeleteProgram: .None
+			glGetUniformLocation: .None
+			glUniform1i: .None
+			glUniform1f: .None
+			glUniform3f: .None
+			glUniform4f: .None
+			glUniformMatrix4fv: .None
+			glGenTextures: .None
+			glDeleteTextures: .None
+			glBindTexture: .None
+			glActiveTexture: .None
+			glTexParameteri: .None
+			glTexImage2D: .None
+			glDrawArrays: .None
+			glDrawElements: .None
+		}
+	}
+
+	pub fun GetError(self) -> U32 ! GfxError {
+		let fnPtr = match self.glGetError {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGetError unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glGetError` matching OpenGL C ABI `() -> U32`; caller holds a current GL context.
+		.Ok(unsafe fnPtr())
+	}
+
+	pub fun CheckError(self, context: String) -> Unit ! GfxError {
+		let err = try self.GetError()
+		if err != GL_NO_ERROR {
+			return .Err(GfxError.GlError(err, context + ": " + GlErrorToString(err)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Viewport(self, x: I32, y: I32, width: I32, height: I32) -> Unit ! GfxError {
+		let fnPtr = match self.glViewport {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glViewport unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glViewport` matching OpenGL C ABI `(I32, I32, I32, I32) -> Unit`.
+		unsafe fnPtr(x, y, width, height)
+		.Ok(.())
+	}
+
+	pub fun ClearColor(self, r: F32, g: F32, b: F32, a: F32) -> Unit ! GfxError {
+		let fnPtr = match self.glClearColor {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glClearColor unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glClearColor` matching OpenGL C ABI `(F32, F32, F32, F32) -> Unit`.
+		unsafe fnPtr(r, g, b, a)
+		.Ok(.())
+	}
+
+	pub fun Clear(self, mask: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glClear {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glClear unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glClear` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(mask)
+		.Ok(.())
+	}
+
+	pub fun Enable(self, cap: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glEnable {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glEnable unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glEnable` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(cap)
+		.Ok(.())
+	}
+
+	pub fun Disable(self, cap: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDisable {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDisable unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glDisable` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(cap)
+		.Ok(.())
+	}
+
+	pub fun BlendFunc(self, sfactor: U32, dfactor: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glBlendFunc {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glBlendFunc unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glBlendFunc` matching OpenGL C ABI `(U32, U32) -> Unit`.
+		unsafe fnPtr(sfactor, dfactor)
+		.Ok(.())
+	}
+
+	pub fun GetString(self, name: U32) -> String ! GfxError {
+		let fnPtr = match self.glGetString {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGetString unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glGetString` matching OpenGL C ABI `(U32) -> ?*U8`.
+		match unsafe fnPtr(name) {
+			.Some(cstr) => {
+				// SAFETY: OpenGL `glGetString` guarantees a non-null return value points to a static NUL-terminated string.
+				.Ok(unsafe sffi.StringFromC(cstr))
+			}
+			.None => .Ok("")
+		}
+	}
+
+	// --- Buffers ---
+
+	pub fun GenBuffer(self) -> U32 ! GfxError {
+		let fnPtr = match self.glGenBuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGenBuffers unavailable"))
+		}
+		var id: U32 = 0u32
+		// SAFETY: `fnPtr` matches `glGenBuffers`; `&id` points to a valid writable `U32` slot matching count 1.
+		unsafe fnPtr(1 as I32, &id)
+		.Ok(id)
+	}
+
+	pub fun DeleteBuffer(self, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDeleteBuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDeleteBuffers unavailable"))
+		}
+		var localId = id
+		// SAFETY: `fnPtr` matches `glDeleteBuffers`; `&localId` points to a valid readable `U32` matching count 1.
+		unsafe fnPtr(1 as I32, &localId)
+		.Ok(.())
+	}
+
+	pub fun BindBuffer(self, target: U32, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glBindBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glBindBuffer unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glBindBuffer` matching OpenGL C ABI `(U32, U32) -> Unit`.
+		unsafe fnPtr(target, id)
+		.Ok(.())
+	}
+
+	pub fun BufferData(self, target: U32, sizeBytes: I64, data: ?*ffi.CVoid, usage: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glBufferData {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glBufferData unavailable"))
+		}
+		// SAFETY: `fnPtr` matches `glBufferData`; caller guarantees `data` (if non-null) is readable for `sizeBytes` bytes.
+		unsafe fnPtr(target, sizeBytes as ISize, data, usage)
+		.Ok(.())
+	}
+
+	// --- VAOs ---
+
+	pub fun GenVertexArray(self) -> U32 ! GfxError {
+		let fnPtr = match self.glGenVertexArrays {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGenVertexArrays unavailable"))
+		}
+		var id: U32 = 0u32
+		// SAFETY: `fnPtr` matches `glGenVertexArrays`; `&id` points to a valid writable `U32` slot matching count 1.
+		unsafe fnPtr(1 as I32, &id)
+		.Ok(id)
+	}
+
+	pub fun DeleteVertexArray(self, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDeleteVertexArrays {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDeleteVertexArrays unavailable"))
+		}
+		var localId = id
+		// SAFETY: `fnPtr` matches `glDeleteVertexArrays`; `&localId` points to a valid readable `U32` matching count 1.
+		unsafe fnPtr(1 as I32, &localId)
+		.Ok(.())
+	}
+
+	pub fun BindVertexArray(self, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glBindVertexArray {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glBindVertexArray unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glBindVertexArray` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(id)
+		.Ok(.())
+	}
+
+	pub fun EnableVertexAttribArray(self, index: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glEnableVertexAttribArray {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glEnableVertexAttribArray unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glEnableVertexAttribArray` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(index)
+		.Ok(.())
+	}
+
+	pub fun VertexAttribPointer(self, index: U32, size: I32, typ: U32, normalized: Bool, stride: I32, offsetBytes: I64) -> Unit ! GfxError {
+		let fnPtr = match self.glVertexAttribPointer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glVertexAttribPointer unavailable"))
+		}
+		let norm = if normalized { GL_TRUE } else { GL_FALSE }
+		// SAFETY: `fnPtr` matches `glVertexAttribPointer`; `offsetBytes` is passed as a VBO byte offset per OpenGL core profile.
+		unsafe fnPtr(index, size, typ, norm, stride, offsetBytes as USize)
+		.Ok(.())
+	}
+
+	// --- Shaders & Programs ---
+
+	pub fun CreateShader(self, shaderType: U32) -> U32 ! GfxError {
+		let fnPtr = match self.glCreateShader {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glCreateShader unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glCreateShader` matching OpenGL C ABI `(U32) -> U32`.
+		.Ok(unsafe fnPtr(shaderType))
+	}
+
+	pub fun ShaderSource(self, shader: U32, source: String) -> Unit ! GfxError {
+		let fnPtr = match self.glShaderSource {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glShaderSource unavailable"))
+		}
+		// SAFETY: sffi.ToCString allocates a NUL-terminated copy of `source` and returns .None on interior NUL.
+		let csrc = match unsafe sffi.ToCString(source) {
+			.Some(p) => p
+			.None => return .Err(GfxError.InvalidArgument("shader source contains an interior NUL byte"))
+		}
+		defer {
+			// SAFETY: `csrc` was allocated by sffi.ToCString above and is freed exactly once on exit.
+			unsafe alloc.Free(csrc)
+		}
+		var ptrAddr = csrc as USize
+		var lenI32 = source.Len() as I32
+		// SAFETY: `fnPtr` matches `glShaderSource`; `&ptrAddr` and `&lenI32` stay live for the synchronous call while `csrc` is valid.
+		unsafe fnPtr(shader, 1 as I32, &ptrAddr, .Some(&lenI32))
+		.Ok(.())
+	}
+
+	pub fun CompileShader(self, shader: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glCompileShader {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glCompileShader unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glCompileShader` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(shader)
+		.Ok(.())
+	}
+
+	pub fun GetShaderiv(self, shader: U32, pname: U32) -> I32 ! GfxError {
+		let fnPtr = match self.glGetShaderiv {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGetShaderiv unavailable"))
+		}
+		var val: I32 = 0 as I32
+		// SAFETY: `fnPtr` matches `glGetShaderiv`; `&val` points to a valid writable `I32` output slot.
+		unsafe fnPtr(shader, pname, &val)
+		.Ok(val)
+	}
+
+	pub fun DeleteShader(self, shader: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDeleteShader {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDeleteShader unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glDeleteShader` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(shader)
+		.Ok(.())
+	}
+
+	pub fun CreateProgram(self) -> U32 ! GfxError {
+		let fnPtr = match self.glCreateProgram {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glCreateProgram unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glCreateProgram` matching OpenGL C ABI `() -> U32`.
+		.Ok(unsafe fnPtr())
+	}
+
+	pub fun AttachShader(self, program: U32, shader: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glAttachShader {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glAttachShader unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glAttachShader` matching OpenGL C ABI `(U32, U32) -> Unit`.
+		unsafe fnPtr(program, shader)
+		.Ok(.())
+	}
+
+	pub fun LinkProgram(self, program: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glLinkProgram {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glLinkProgram unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glLinkProgram` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(program)
+		.Ok(.())
+	}
+
+	pub fun GetProgramiv(self, program: U32, pname: U32) -> I32 ! GfxError {
+		let fnPtr = match self.glGetProgramiv {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGetProgramiv unavailable"))
+		}
+		var val: I32 = 0 as I32
+		// SAFETY: `fnPtr` matches `glGetProgramiv`; `&val` points to a valid writable `I32` output slot.
+		unsafe fnPtr(program, pname, &val)
+		.Ok(val)
+	}
+
+	pub fun UseProgram(self, program: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glUseProgram {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glUseProgram unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glUseProgram` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(program)
+		.Ok(.())
+	}
+
+	pub fun DeleteProgram(self, program: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDeleteProgram {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDeleteProgram unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glDeleteProgram` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(program)
+		.Ok(.())
+	}
+
+	// --- Uniforms ---
+
+	pub fun GetUniformLocation(self, program: U32, name: String) -> I32 ! GfxError {
+		let fnPtr = match self.glGetUniformLocation {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGetUniformLocation unavailable"))
+		}
+		// SAFETY: sffi.ToCString allocates a NUL-terminated copy of `name` and returns .None on interior NUL.
+		let cname = match unsafe sffi.ToCString(name) {
+			.Some(p) => p
+			.None => return .Err(GfxError.InvalidArgument("uniform name contains an interior NUL byte"))
+		}
+		defer {
+			// SAFETY: `cname` was allocated by sffi.ToCString above and is freed exactly once on exit.
+			unsafe alloc.Free(cname)
+		}
+		// SAFETY: `fnPtr` matches `glGetUniformLocation`; `cname` is a valid NUL-terminated string live for this call.
+		.Ok(unsafe fnPtr(program, cname))
+	}
+
+	pub fun Uniform1i(self, location: I32, v0: I32) -> Unit ! GfxError {
+		let fnPtr = match self.glUniform1i {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glUniform1i unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glUniform1i` matching OpenGL C ABI `(I32, I32) -> Unit`.
+		unsafe fnPtr(location, v0)
+		.Ok(.())
+	}
+
+	pub fun Uniform1f(self, location: I32, v0: F32) -> Unit ! GfxError {
+		let fnPtr = match self.glUniform1f {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glUniform1f unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glUniform1f` matching OpenGL C ABI `(I32, F32) -> Unit`.
+		unsafe fnPtr(location, v0)
+		.Ok(.())
+	}
+
+	pub fun Uniform3f(self, location: I32, v0: F32, v1: F32, v2: F32) -> Unit ! GfxError {
+		let fnPtr = match self.glUniform3f {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glUniform3f unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glUniform3f` matching OpenGL C ABI `(I32, F32, F32, F32) -> Unit`.
+		unsafe fnPtr(location, v0, v1, v2)
+		.Ok(.())
+	}
+
+	pub fun Uniform4f(self, location: I32, v0: F32, v1: F32, v2: F32, v3: F32) -> Unit ! GfxError {
+		let fnPtr = match self.glUniform4f {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glUniform4f unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glUniform4f` matching OpenGL C ABI `(I32, F32, F32, F32, F32) -> Unit`.
+		unsafe fnPtr(location, v0, v1, v2, v3)
+		.Ok(.())
+	}
+
+	pub fun UniformMatrix4fv(self, location: I32, transpose: Bool, mat: Mat4) -> Unit ! GfxError {
+		let fnPtr = match self.glUniformMatrix4fv {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glUniformMatrix4fv unavailable"))
+		}
+		var localMat = mat
+		let tr = if transpose { GL_TRUE } else { GL_FALSE }
+		// SAFETY: `fnPtr` matches `glUniformMatrix4fv`; `localMat.m.AsPtr()` points to 16 contiguous readable `F32`s matching count 1.
+		unsafe fnPtr(location, 1 as I32, tr, localMat.m.AsPtr())
+		.Ok(.())
+	}
+
+	// --- Textures ---
+
+	pub fun GenTexture(self) -> U32 ! GfxError {
+		let fnPtr = match self.glGenTextures {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGenTextures unavailable"))
+		}
+		var id: U32 = 0u32
+		// SAFETY: `fnPtr` matches `glGenTextures`; `&id` points to a valid writable `U32` slot matching count 1.
+		unsafe fnPtr(1 as I32, &id)
+		.Ok(id)
+	}
+
+	pub fun DeleteTexture(self, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDeleteTextures {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDeleteTextures unavailable"))
+		}
+		var localId = id
+		// SAFETY: `fnPtr` matches `glDeleteTextures`; `&localId` points to a valid readable `U32` matching count 1.
+		unsafe fnPtr(1 as I32, &localId)
+		.Ok(.())
+	}
+
+	pub fun BindTexture(self, target: U32, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glBindTexture {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glBindTexture unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glBindTexture` matching OpenGL C ABI `(U32, U32) -> Unit`.
+		unsafe fnPtr(target, id)
+		.Ok(.())
+	}
+
+	pub fun ActiveTexture(self, unit: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glActiveTexture {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glActiveTexture unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glActiveTexture` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(unit)
+		.Ok(.())
+	}
+
+	pub fun TexParameteri(self, target: U32, pname: U32, param: I32) -> Unit ! GfxError {
+		let fnPtr = match self.glTexParameteri {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glTexParameteri unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glTexParameteri` matching OpenGL C ABI `(U32, U32, I32) -> Unit`.
+		unsafe fnPtr(target, pname, param)
+		.Ok(.())
+	}
+
+	pub fun TexImage2D(self, target: U32, level: I32, internalFormat: I32, width: I32, height: I32, border: I32, format: U32, typ: U32, pixels: ?*ffi.CVoid) -> Unit ! GfxError {
+		let fnPtr = match self.glTexImage2D {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glTexImage2D unavailable"))
+		}
+		// SAFETY: `fnPtr` matches `glTexImage2D`; caller guarantees `pixels` (if non-null) is readable for the described image dimensions and format.
+		unsafe fnPtr(target, level, internalFormat, width, height, border, format, typ, pixels)
+		.Ok(.())
+	}
+
+	// --- Draw Calls ---
+
+	pub fun DrawArrays(self, mode: U32, first: I32, count: I32) -> Unit ! GfxError {
+		let fnPtr = match self.glDrawArrays {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDrawArrays unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glDrawArrays` matching OpenGL C ABI `(U32, I32, I32) -> Unit`.
+		unsafe fnPtr(mode, first, count)
+		.Ok(.())
+	}
+
+	pub fun DrawElements(self, mode: U32, count: I32, indexType: U32, offsetBytes: I64) -> Unit ! GfxError {
+		let fnPtr = match self.glDrawElements {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDrawElements unavailable"))
+		}
+		// SAFETY: `fnPtr` matches `glDrawElements`; `offsetBytes` is passed as an element-buffer byte offset per OpenGL core profile.
+		unsafe fnPtr(mode, count, indexType, offsetBytes as USize)
+		.Ok(.())
+	}
+}

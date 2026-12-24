@@ -9,13 +9,13 @@
   - 支持 `LIN_VULKAN_LIB` 与 `LIN_OPENGL_LIB` 环境变量覆盖以及各平台标准路径（`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`、OpenGL framework / `libGL.so.1` / `opengl32.dll`）。
   - 在缺少图形驱动时（例如无头 CI）优雅返回 `.Err(GfxError.LibraryNotFound(...))`。
   - 拒绝原生库路径、符号名、着色器源码、uniform 名称以及应用/引擎名称中的内嵌 NUL 字节，返回结构化错误而非截断 C 字符串。
-- **Vulkan 1.3（`src/vulkan.lin`）**：
+- **Vulkan 1.3（`src/vk_constants.lin`、`src/vk_types.lin`、`src/vk_loader.lin`）**：
   - `VK_MAKE_API_VERSION` 以及 variant/major/minor/patch 解码器（`VK_API_VERSION_1_0`..`1_3`）。
   - 标准 `VkResult`、`VkStructureType`、`VkFormat`、`VkBufferUsageFlags`、`VkShaderStageFlags` 与 `VkPrimitiveTopology` 常量。
   - `@ReprC` C ABI 结构体：`VkApplicationInfo`、`VkInstanceCreateInfo`、`VkBufferCreateInfo`、`VkViewport`、`VkRect2D`、`VkOffset2D`、`VkExtent2D`、`VkExtent3D`、`VkClearColorValue`、`VkSubmitInfo`。
   - 动态 `VkEntry` 加载器（`vkGetInstanceProcAddr`、`vkEnumerateInstanceVersion`、`vkCreateInstance`、`vkDestroyInstance`、`vkEnumeratePhysicalDevices`）。
   - 安全的生命周期所有权管理：`VkEntry.Close()` 会立即失效所有入口副本，并在仍有活动 `VkInstance` 句柄时延迟卸载共享库；`VkInstance.Destroy()` 在副本间幂等，且卸载后绝不会调用悬空销毁指针。
-- **OpenGL 4.6（`src/opengl.lin`）**：
+- **OpenGL 4.6（`src/gl_constants.lin`、`src/gl_loader.lin`、`src/gl_api.lin`、`src/geometry.lin`）**：
   - 标准 OpenGL 常量（缓冲、着色器、纹理、图元、清屏掩码、错误码）。
   - `GlLoader` 同时支持系统库符号与用户提供的 `getProcAddress` 回调（例如来自 GLFW 或 SDL3）。
   - `GlApi` 封装缓冲、VAO、着色器、程序、uniform、纹理、绘制调用、视口、清屏与错误检查。

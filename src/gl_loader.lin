@@ -1,0 +1,363 @@
+//! Dynamic OpenGL 4.6 procedure loader and `GlApi` function pointer table.
+
+import core.ffi
+import dynload
+import std.alloc
+import std.ffi as sffi
+
+// --- OpenGL 4.6 Dynamic Loader & API Function Table ---
+
+/// Shared lifecycle state owned by a `GlLoader` and all of its value copies.
+/// `closed` blocks new loader operations immediately while `unloaded` tracks the
+/// actual `dynload.Close`, so repeated `Close` calls on any copy are no-ops.
+struct GlLoaderLifecycle {
+	handle: ?dynload.DynHandle
+	procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]
+	closed: Bool
+	unloaded: Bool
+}
+
+/// OpenGL procedure loader backed by either a dynamic OS OpenGL shared library or a user-supplied
+/// `getProcAddress` callback (e.g. `glfwGetProcAddress` or `SDL_GL_GetProcAddress`).
+pub struct GlLoader {
+	libraryPath: String
+	lifecycle: ^GlLoaderLifecycle
+	cache: ^GfxSymbolCache
+}
+
+fun NewGlLoaderLifecycle(handle: ?dynload.DynHandle, procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]) -> ^GlLoaderLifecycle {
+	box GlLoaderLifecycle{
+		handle: handle
+		procCallback: procCallback
+		closed: false
+		unloaded: false
+	}
+}
+
+fun MaybeUnloadGlLoader(lifecycle: ^GlLoaderLifecycle) {
+	if !lifecycle.closed || lifecycle.unloaded { return }
+	lifecycle.unloaded = true
+	lifecycle.procCallback = .None
+	if let .Some(h) = lifecycle.handle {
+		lifecycle.handle = .None
+		dynload.Close(h)
+	}
+}
+
+/// Dynamically resolved OpenGL 4.6 function table covering buffers, VAOs, shaders, programs,
+/// uniforms, textures, draw calls, viewport, clear, and error queries.
+pub struct GlApi {
+	// State, viewport, clear, error
+	pub glGetError: ?ffi.CFunc[() -> U32]
+	pub glViewport: ?ffi.CFunc[(I32, I32, I32, I32) -> Unit]
+	pub glClearColor: ?ffi.CFunc[(F32, F32, F32, F32) -> Unit]
+	pub glClear: ?ffi.CFunc[(U32) -> Unit]
+	pub glEnable: ?ffi.CFunc[(U32) -> Unit]
+	pub glDisable: ?ffi.CFunc[(U32) -> Unit]
+	pub glBlendFunc: ?ffi.CFunc[(U32, U32) -> Unit]
+	pub glGetString: ?ffi.CFunc[(U32) -> ?*U8]
+	// Buffers
+	pub glGenBuffers: ?ffi.CFunc[(I32, *U32) -> Unit]
+	pub glDeleteBuffers: ?ffi.CFunc[(I32, *U32) -> Unit]
+	pub glBindBuffer: ?ffi.CFunc[(U32, U32) -> Unit]
+	pub glBufferData: ?ffi.CFunc[(U32, ISize, ?*ffi.CVoid, U32) -> Unit]
+	// VAOs & Vertex Attributes
+	pub glGenVertexArrays: ?ffi.CFunc[(I32, *U32) -> Unit]
+	pub glDeleteVertexArrays: ?ffi.CFunc[(I32, *U32) -> Unit]
+	pub glBindVertexArray: ?ffi.CFunc[(U32) -> Unit]
+	pub glEnableVertexAttribArray: ?ffi.CFunc[(U32) -> Unit]
+	pub glVertexAttribPointer: ?ffi.CFunc[(U32, I32, U32, U8, I32, USize) -> Unit]
+	// Shaders & Programs
+	pub glCreateShader: ?ffi.CFunc[(U32) -> U32]
+	pub glShaderSource: ?ffi.CFunc[(U32, I32, *USize, ?*I32) -> Unit]
+	pub glCompileShader: ?ffi.CFunc[(U32) -> Unit]
+	pub glGetShaderiv: ?ffi.CFunc[(U32, U32, *I32) -> Unit]
+	pub glDeleteShader: ?ffi.CFunc[(U32) -> Unit]
+	pub glCreateProgram: ?ffi.CFunc[() -> U32]
+	pub glAttachShader: ?ffi.CFunc[(U32, U32) -> Unit]
+	pub glLinkProgram: ?ffi.CFunc[(U32) -> Unit]
+	pub glGetProgramiv: ?ffi.CFunc[(U32, U32, *I32) -> Unit]
+	pub glUseProgram: ?ffi.CFunc[(U32) -> Unit]
+	pub glDeleteProgram: ?ffi.CFunc[(U32) -> Unit]
+	// Uniforms
+	pub glGetUniformLocation: ?ffi.CFunc[(U32, *U8) -> I32]
+	pub glUniform1i: ?ffi.CFunc[(I32, I32) -> Unit]
+	pub glUniform1f: ?ffi.CFunc[(I32, F32) -> Unit]
+	pub glUniform3f: ?ffi.CFunc[(I32, F32, F32, F32) -> Unit]
+	pub glUniform4f: ?ffi.CFunc[(I32, F32, F32, F32, F32) -> Unit]
+	pub glUniformMatrix4fv: ?ffi.CFunc[(I32, I32, U8, *F32) -> Unit]
+	// Textures
+	pub glGenTextures: ?ffi.CFunc[(I32, *U32) -> Unit]
+	pub glDeleteTextures: ?ffi.CFunc[(I32, *U32) -> Unit]
+	pub glBindTexture: ?ffi.CFunc[(U32, U32) -> Unit]
+	pub glActiveTexture: ?ffi.CFunc[(U32) -> Unit]
+	pub glTexParameteri: ?ffi.CFunc[(U32, U32, I32) -> Unit]
+	pub glTexImage2D: ?ffi.CFunc[(U32, I32, I32, I32, I32, I32, U32, U32, ?*ffi.CVoid) -> Unit]
+	// Draw calls
+	pub glDrawArrays: ?ffi.CFunc[(U32, I32, I32) -> Unit]
+	pub glDrawElements: ?ffi.CFunc[(U32, I32, U32, USize) -> Unit]
+}
+
+fun OpenGlFromCandidates(candidates: List[String]) -> GlLoader ! GfxError {
+	let triedSb = StringBuilder.New()
+	var i: I64 = 0
+	for i < candidates.Len() {
+		let cand = candidates[i]
+		if triedSb.Len() > 0 {
+			triedSb.Append(", ")
+		}
+		triedSb.Append(cand)
+		if let .Ok(handle) = dynload.Open(cand) {
+			return .Ok(GlLoader{
+				libraryPath: cand
+				lifecycle: NewGlLoaderLifecycle(.Some(handle), .None)
+				cache: box GfxSymbolCache.New()
+			})
+		}
+		i += 1
+	}
+	.Err(GfxError.LibraryNotFound("unable to load OpenGL shared library (tried: " + triedSb.Build() + "); set LIN_OPENGL_LIB or supply a getProcAddress callback"))
+}
+
+def GlLoader {
+	/// Opens the platform OpenGL shared library using `LIN_OPENGL_LIB` and standard platform paths.
+	pub fun Open() -> GlLoader ! GfxError {
+		OpenGlFromCandidates(CandidateOpenGlLibraryPaths(""))
+	}
+
+	/// Opens an OpenGL shared library from an explicit file `path`.
+	pub fun OpenFrom(path: String) -> GlLoader ! GfxError {
+		if TrimAscii(path).Len() == 0 {
+			return .Err(GfxError.InvalidArgument("OpenGL library path must not be empty"))
+		}
+		OpenGlFromCandidates([path])
+	}
+
+	/// Wraps a user-supplied `getProcAddress` callback (e.g. `glfwGetProcAddress` / `SDL_GL_GetProcAddress`).
+	/// Returns `.Err(GfxError.NullLoader)` when `callback` is `.None`.
+	pub fun FromProcAddress(callback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]) -> GlLoader ! GfxError {
+		match callback {
+			.None => .Err(GfxError.NullLoader("OpenGL getProcAddress callback must not be null"))
+			.Some(cb) => .Ok(GlLoader{
+				libraryPath: "<callback>"
+				lifecycle: NewGlLoaderLifecycle(.None, .Some(cb))
+				cache: box GfxSymbolCache.New()
+			})
+		}
+	}
+
+	/// Returns the library path or `"<callback>"` associated with this loader.
+	pub fun LibraryPath(self) -> String {
+		self.libraryPath
+	}
+
+	/// Returns `true` after `Close` has been called (including on any value copy).
+	pub fun IsClosed(self) -> Bool {
+		self.lifecycle.closed
+	}
+
+	/// Looks up an OpenGL symbol by name using the user callback (if set) or the dynamic library handle,
+	/// caching both successful and missing symbol lookups.
+	pub fun GetProcAddress(self, name: String) -> ?*ffi.CVoid {
+		if self.lifecycle.closed || self.lifecycle.unloaded || TrimAscii(name).Len() == 0 {
+			return .None
+		}
+		match self.cache.Lookup(name) {
+			.Some(entry) => return entry.ptr
+			.None => {}
+		}
+		var resolved: ?*ffi.CVoid = .None
+		if let .Some(cb) = self.lifecycle.procCallback {
+			// SAFETY: sffi.ToCString allocates a NUL-terminated copy of `name` and returns .None on interior NUL.
+			let cname = match unsafe sffi.ToCString(name) {
+				.Some(p) => p
+				.None => return .None
+			}
+			defer {
+				// SAFETY: `cname` was allocated by sffi.ToCString above and is freed exactly once on exit.
+				unsafe alloc.Free(cname)
+			}
+			// SAFETY: `cb` is a caller-supplied non-null getProcAddress callback; `cname` is valid for this call.
+			resolved = unsafe cb(cname)
+		}
+		if resolved == .None {
+			if let .Some(h) = self.lifecycle.handle {
+				match dynload.Sym(h, name) {
+					.Ok(sym) => {
+						resolved = .Some(sym.Raw())
+					}
+					.Err(err) => {
+						if err.kind == .InvalidSymbol { return .None }
+					}
+				}
+			}
+		}
+		let found = resolved != .None
+		self.cache.Store(name, found, resolved)
+		resolved
+	}
+
+	/// Returns the number of cached symbol lookups for this loader.
+	pub fun SymbolCacheLen(self) -> I64 {
+		self.cache.Len()
+	}
+
+	/// Clears the loader's symbol lookup cache.
+	pub fun ClearSymbolCache(self) {
+		self.cache.Clear()
+	}
+
+	/// Resolves OpenGL 4.6 symbols into a `GlApi` table.
+	/// Fails with `.Err(GfxError.SymbolNotFound)` if fundamental GL entry points (`glGetError` and `glViewport`) are missing.
+	pub fun LoadApi(self) -> GlApi ! GfxError {
+		if self.lifecycle.closed || self.lifecycle.unloaded {
+			return .Err(GfxError.NullLoader("GlLoader has been closed"))
+		}
+		let pErr = self.GetProcAddress("glGetError")
+		let pVp = self.GetProcAddress("glViewport")
+		if pErr == .None && pVp == .None {
+			return .Err(GfxError.SymbolNotFound("OpenGL loader did not resolve core symbols (glGetError / glViewport)"))
+		}
+
+		var api = GlApi.Empty()
+		if let .Some(p) = pErr {
+			api.glGetError = .Some(p as ffi.CFunc[() -> U32])
+		}
+		if let .Some(p) = pVp {
+			api.glViewport = .Some(p as ffi.CFunc[(I32, I32, I32, I32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glClearColor") {
+			api.glClearColor = .Some(p as ffi.CFunc[(F32, F32, F32, F32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glClear") {
+			api.glClear = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glEnable") {
+			api.glEnable = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDisable") {
+			api.glDisable = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glBlendFunc") {
+			api.glBlendFunc = .Some(p as ffi.CFunc[(U32, U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glGetString") {
+			api.glGetString = .Some(p as ffi.CFunc[(U32) -> ?*U8])
+		}
+		if let .Some(p) = self.GetProcAddress("glGenBuffers") {
+			api.glGenBuffers = .Some(p as ffi.CFunc[(I32, *U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDeleteBuffers") {
+			api.glDeleteBuffers = .Some(p as ffi.CFunc[(I32, *U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glBindBuffer") {
+			api.glBindBuffer = .Some(p as ffi.CFunc[(U32, U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glBufferData") {
+			api.glBufferData = .Some(p as ffi.CFunc[(U32, ISize, ?*ffi.CVoid, U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glGenVertexArrays") {
+			api.glGenVertexArrays = .Some(p as ffi.CFunc[(I32, *U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDeleteVertexArrays") {
+			api.glDeleteVertexArrays = .Some(p as ffi.CFunc[(I32, *U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glBindVertexArray") {
+			api.glBindVertexArray = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glEnableVertexAttribArray") {
+			api.glEnableVertexAttribArray = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glVertexAttribPointer") {
+			api.glVertexAttribPointer = .Some(p as ffi.CFunc[(U32, I32, U32, U8, I32, USize) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glCreateShader") {
+			api.glCreateShader = .Some(p as ffi.CFunc[(U32) -> U32])
+		}
+		if let .Some(p) = self.GetProcAddress("glShaderSource") {
+			api.glShaderSource = .Some(p as ffi.CFunc[(U32, I32, *USize, ?*I32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glCompileShader") {
+			api.glCompileShader = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glGetShaderiv") {
+			api.glGetShaderiv = .Some(p as ffi.CFunc[(U32, U32, *I32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDeleteShader") {
+			api.glDeleteShader = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glCreateProgram") {
+			api.glCreateProgram = .Some(p as ffi.CFunc[() -> U32])
+		}
+		if let .Some(p) = self.GetProcAddress("glAttachShader") {
+			api.glAttachShader = .Some(p as ffi.CFunc[(U32, U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glLinkProgram") {
+			api.glLinkProgram = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glGetProgramiv") {
+			api.glGetProgramiv = .Some(p as ffi.CFunc[(U32, U32, *I32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glUseProgram") {
+			api.glUseProgram = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDeleteProgram") {
+			api.glDeleteProgram = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glGetUniformLocation") {
+			api.glGetUniformLocation = .Some(p as ffi.CFunc[(U32, *U8) -> I32])
+		}
+		if let .Some(p) = self.GetProcAddress("glUniform1i") {
+			api.glUniform1i = .Some(p as ffi.CFunc[(I32, I32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glUniform1f") {
+			api.glUniform1f = .Some(p as ffi.CFunc[(I32, F32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glUniform3f") {
+			api.glUniform3f = .Some(p as ffi.CFunc[(I32, F32, F32, F32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glUniform4f") {
+			api.glUniform4f = .Some(p as ffi.CFunc[(I32, F32, F32, F32, F32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glUniformMatrix4fv") {
+			api.glUniformMatrix4fv = .Some(p as ffi.CFunc[(I32, I32, U8, *F32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glGenTextures") {
+			api.glGenTextures = .Some(p as ffi.CFunc[(I32, *U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDeleteTextures") {
+			api.glDeleteTextures = .Some(p as ffi.CFunc[(I32, *U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glBindTexture") {
+			api.glBindTexture = .Some(p as ffi.CFunc[(U32, U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glActiveTexture") {
+			api.glActiveTexture = .Some(p as ffi.CFunc[(U32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glTexParameteri") {
+			api.glTexParameteri = .Some(p as ffi.CFunc[(U32, U32, I32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glTexImage2D") {
+			api.glTexImage2D = .Some(p as ffi.CFunc[(U32, I32, I32, I32, I32, I32, U32, U32, ?*ffi.CVoid) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDrawArrays") {
+			api.glDrawArrays = .Some(p as ffi.CFunc[(U32, I32, I32) -> Unit])
+		}
+		if let .Some(p) = self.GetProcAddress("glDrawElements") {
+			api.glDrawElements = .Some(p as ffi.CFunc[(U32, I32, U32, USize) -> Unit])
+		}
+		.Ok(api)
+	}
+
+	/// Closes the underlying dynamic library handle (if opened from disk).
+	///
+	/// Idempotent and shared across value copies: the first `Close` invalidates every
+	/// copy immediately, clears the shared symbol cache, clears the callback, and calls
+	/// `dynload.Close` at most once. Later operations on any copy fail safely.
+	pub fun Close(var self) {
+		if self.lifecycle.closed || self.lifecycle.unloaded { return }
+		self.lifecycle.closed = true
+		self.cache.Clear()
+		MaybeUnloadGlLoader(self.lifecycle)
+	}
+}

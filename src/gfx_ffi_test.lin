@@ -18,9 +18,11 @@ fun ListHasStr(list: List[String], target: String) -> Bool {
 fun CStrEquals(cstr: *U8, target: String) -> Bool {
 	var i = 0
 	for i < target.Len() {
+		// SAFETY: test helper reads NUL-terminated static symbol string passed by gfx-ffi lookup.
 		if unsafe { cstr[i] } != target.ByteAt(i) { return false }
 		i += 1
 	}
+	// SAFETY: test helper checks trailing NUL terminator at `target.Len()` when prefix bytes matched.
 	unsafe {
 		cstr[target.Len()] == 0 as U8
 	}
@@ -50,11 +52,15 @@ fun StubGlGetUniformLocation(_program: U32, _name: *U8) -> I32 {
 	-1 as I32
 }
 
+// SAFETY: single-threaded unit test fake tracking destroy calls for VkEntry/VkInstance lifecycle checks.
 unsafe var gFakeVkDestroyCalls: I64 = 0
+// SAFETY: single-threaded unit test fake recording the last destroyed VkInstance handle.
 unsafe var gFakeVkDestroyHandle: USize = 0usize
+// SAFETY: single-threaded unit test fake issuing unique synthetic VkInstance handles.
 unsafe var gFakeVkNextInstance: USize = 0x5000usize
 
 fun FakeVkCreateInstance(_info: *VkInstanceCreateInfo, _alloc: ?*ffi.CVoid, out: *?*ffi.CVoid) -> I32 {
+	// SAFETY: single-threaded test stub; `out` is a valid stack pointer supplied by VkEntry.CreateInstance.
 	unsafe {
 		let handle = gFakeVkNextInstance
 		gFakeVkNextInstance += 0x1000usize
@@ -64,6 +70,7 @@ fun FakeVkCreateInstance(_info: *VkInstanceCreateInfo, _alloc: ?*ffi.CVoid, out:
 }
 
 fun FakeVkDestroyInstance(instance: ?*ffi.CVoid, _alloc: ?*ffi.CVoid) {
+	// SAFETY: single-threaded test stub mutating test-only fake destroy counters.
 	unsafe {
 		gFakeVkDestroyCalls += 1
 		gFakeVkDestroyHandle = match instance {
@@ -74,6 +81,7 @@ fun FakeVkDestroyInstance(instance: ?*ffi.CVoid, _alloc: ?*ffi.CVoid) {
 }
 
 fun ResetFakeVkDestroyState() {
+	// SAFETY: single-threaded test helper resetting test-only fake destroy counters.
 	unsafe {
 		gFakeVkDestroyCalls = 0
 		gFakeVkDestroyHandle = 0usize
@@ -81,12 +89,14 @@ fun ResetFakeVkDestroyState() {
 }
 
 fun FakeVkDestroyCallCount() -> I64 {
+	// SAFETY: single-threaded test helper reading test-only fake destroy call counter.
 	unsafe {
 		gFakeVkDestroyCalls
 	}
 }
 
 fun FakeVkDestroyLastHandle() -> USize {
+	// SAFETY: single-threaded test helper reading test-only last destroyed handle.
 	unsafe {
 		gFakeVkDestroyHandle
 	}
@@ -607,6 +617,7 @@ fun TestVulkanEntryLifecycleSharedAcrossCopiesAndUnloadGuard(t: ^testing.Test) {
 	t.Assert(entry.lifecycle.unloaded == false)
 
 	// Defense in depth: even if the loader was already unloaded, Destroy must skip stale code.
+	// SAFETY: test intentionally simulates an already-unloaded lifecycle flag to verify Destroy skips native calls.
 	unsafe {
 		entry.lifecycle.unloaded = true
 	}

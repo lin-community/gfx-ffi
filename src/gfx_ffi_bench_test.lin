@@ -1,0 +1,32 @@
+//! Headless micro-benchmarks for pure-Lin `gfx-ffi` helpers (zero window or GPU required).
+
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Bench
+fun BenchMat4Mul(b: ^testing.Bench) {
+	let model = Mat4.Translation(1.5 as F32, -2.0 as F32, -5.0 as F32).Mul(Mat4.RotationY(0.75)).Mul(Mat4.Scale(2.0 as F32, 2.0 as F32, 2.0 as F32))
+	let proj = Mat4.Perspective(1.04719755, 16.0 as F32 / 9.0 as F32, 0.1 as F32, 100.0 as F32)
+	b.Iter(() => {
+		let mvp = proj.Mul(model)
+		b.Keep(mvp.Get(3, 2))
+	})
+}
+
+@Bench
+fun BenchVertexLayoutBuild(b: ^testing.Bench) {
+	b.Iter(() => {
+		let layout = VertexLayout.New().Push(0u32, "aPos", .Vec3).Push(1u32, "aNormal", .Vec3).Push(2u32, "aUv", .Vec2).Push(3u32, "aColor", .UByte4Norm)
+		b.Keep(layout.Stride())
+	})
+}
+
+@Bench
+fun BenchVkApiVersionFormat(b: ^testing.Bench) {
+	let ver = VK_MAKE_API_VERSION(0u32, 1u32, 3u32, 275u32)
+	b.Iter(() => {
+		let s = VkFormatApiVersion(ver)
+		b.Keep(s.Len())
+	})
+}

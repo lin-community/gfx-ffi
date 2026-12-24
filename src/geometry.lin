@@ -1,0 +1,303 @@
+//! Pure-Lin interleaved `VertexLayout`, `Vec3F32`, and column-major `Mat4` helpers.
+
+import core.math
+
+// --- Pure-Lin VertexLayout Helpers ---
+
+/// Vertex attribute element formats shared across OpenGL 4.6 and Vulkan 1.3 pipelines.
+pub enum VertexAttribFormat {
+	Float
+	Vec2
+	Vec3
+	Vec4
+	Int
+	UInt
+	UByte4Norm
+}
+
+def VertexAttribFormat {
+	/// Number of scalar components per attribute (1..4).
+	pub fun ComponentCount(self) -> I32 {
+		match self {
+			.Float => 1 as I32
+			.Vec2 => 2 as I32
+			.Vec3 => 3 as I32
+			.Vec4 => 4 as I32
+			.Int => 1 as I32
+			.UInt => 1 as I32
+			.UByte4Norm => 4 as I32
+		}
+	}
+
+	/// Byte size of one vertex attribute element.
+	pub fun ByteSize(self) -> I64 {
+		match self {
+			.Float => 4
+			.Vec2 => 8
+			.Vec3 => 12
+			.Vec4 => 16
+			.Int => 4
+			.UInt => 4
+			.UByte4Norm => 4
+		}
+	}
+
+	/// Corresponding OpenGL `GLenum` component type.
+	pub fun GlType(self) -> U32 {
+		match self {
+			.Float | .Vec2 | .Vec3 | .Vec4 => GL_FLOAT
+			.Int => GL_INT
+			.UInt => GL_UNSIGNED_INT
+			.UByte4Norm => GL_UNSIGNED_BYTE
+		}
+	}
+
+	/// Whether OpenGL `glVertexAttribPointer` should normalize fixed-point values into `[0, 1]`.
+	pub fun IsNormalized(self) -> Bool {
+		match self {
+			.UByte4Norm => true
+			_ => false
+		}
+	}
+
+	/// Corresponding Vulkan `VkFormat` integer code.
+	pub fun VkFormat(self) -> I32 {
+		match self {
+			.Float => VK_FORMAT_R32_SFLOAT
+			.Vec2 => VK_FORMAT_R32G32_SFLOAT
+			.Vec3 => VK_FORMAT_R32G32B32_SFLOAT
+			.Vec4 => VK_FORMAT_R32G32B32A32_SFLOAT
+			.Int => VK_FORMAT_R32_SINT
+			.UInt => VK_FORMAT_R32_UINT
+			.UByte4Norm => VK_FORMAT_R8G8B8A8_UNORM
+		}
+	}
+}
+
+/// A single interleaved attribute inside a `VertexLayout`.
+pub struct VertexAttribute {
+	pub location: U32
+	pub name: String
+	pub format: VertexAttribFormat
+	pub offset: I64
+}
+
+/// Pure-Lin interleaved vertex buffer layout computing attribute byte offsets and total stride.
+pub struct VertexLayout {
+	pub attributes: List[VertexAttribute]
+	pub stride: I64
+}
+
+def VertexLayout {
+	/// Creates an empty `VertexLayout` with zero stride.
+	pub fun New() -> VertexLayout {
+		VertexLayout{ attributes: []; stride: 0 }
+	}
+
+	/// Appends an attribute at `location` and advances `stride` by `format.ByteSize()`.
+	pub fun Push(self, location: U32, name: String, format: VertexAttribFormat) -> VertexLayout {
+		let attrs: List[VertexAttribute] = []
+		for a in self.attributes {
+			attrs.Push(a)
+		}
+		attrs.Push(VertexAttribute{
+			location: location
+			name: name
+			format: format
+			offset: self.stride
+		})
+		VertexLayout{ attributes: attrs; stride: self.stride + format.ByteSize() }
+	}
+
+	/// Appends manual padding bytes (useful for std140/4-byte alignment).
+	pub fun Pad(self, bytes: I64) -> VertexLayout {
+		let attrs: List[VertexAttribute] = []
+		for a in self.attributes {
+			attrs.Push(a)
+		}
+		let nextStride = if bytes > 0 { self.stride + bytes } else { self.stride }
+		VertexLayout{ attributes: attrs; stride: nextStride }
+	}
+
+	/// Returns the total byte stride of one vertex.
+	pub fun Stride(self) -> I64 {
+		self.stride
+	}
+
+	/// Returns the number of configured vertex attributes.
+	pub fun AttributeCount(self) -> I64 {
+		self.attributes.Len()
+	}
+
+	/// Binds all attributes in this layout on the currently bound OpenGL VAO.
+	pub fun ApplyToGl(self, api: GlApi) -> Unit ! GfxError {
+		let strideI32 = self.stride as I32
+		for attr in self.attributes {
+			try api.EnableVertexAttribArray(attr.location)
+			try api.VertexAttribPointer(attr.location, attr.format.ComponentCount(), attr.format.GlType(), attr.format.IsNormalized(), strideI32, attr.offset)
+		}
+		.Ok(.())
+	}
+}
+
+// --- Pure-Lin Column-Major Mat4 & Vec3F32 Helpers ---
+
+/// 3-component single-precision vector for `Mat4` point transformations.
+@ReprC
+pub struct Vec3F32 {
+	pub x: F32 = 0.0 as F32
+	pub y: F32 = 0.0 as F32
+	pub z: F32 = 0.0 as F32
+}
+
+def Vec3F32 {
+	pub fun New(x: F32, y: F32, z: F32) -> Vec3F32 {
+		Vec3F32{ x: x; y: y; z: z }
+	}
+}
+
+/// Column-major 4x4 `F32` matrix matching OpenGL & Vulkan GLSL `mat4` memory layout (`m[col * 4 + row]`).
+@ReprC
+pub struct Mat4 {
+	pub m: Array[F32, 16]
+}
+
+def Mat4 {
+	/// Returns the 4x4 zero matrix.
+	pub fun Zero() -> Mat4 {
+		Mat4{ m: Array.Zero() }
+	}
+
+	/// Returns the 4x4 identity matrix.
+	pub fun Identity() -> Mat4 {
+		var a: Array[F32, 16] = Array.Zero()
+		a[0] = 1.0 as F32
+		a[5] = 1.0 as F32
+		a[10] = 1.0 as F32
+		a[15] = 1.0 as F32
+		Mat4{ m: a }
+	}
+
+	/// Reads the element at `(col, row)` (0-indexed).
+	pub fun Get(self, col: I64, row: I64) -> F32 {
+		self.m[col * 4 + row]
+	}
+
+	/// Returns a translation matrix shifting points by `(tx, ty, tz)`.
+	pub fun Translation(tx: F32, ty: F32, tz: F32) -> Mat4 {
+		var out = Mat4.Identity()
+		out.m[12] = tx
+		out.m[13] = ty
+		out.m[14] = tz
+		out
+	}
+
+	/// Returns a non-uniform scaling matrix `(sx, sy, sz)`.
+	pub fun Scale(sx: F32, sy: F32, sz: F32) -> Mat4 {
+		var out = Mat4.Identity()
+		out.m[0] = sx
+		out.m[5] = sy
+		out.m[10] = sz
+		out
+	}
+
+	/// Returns a right-handed rotation matrix around the Z axis by `angleRad` radians.
+	pub fun RotationZ(angleRad: F64) -> Mat4 {
+		let c = math.Cos(angleRad) as F32
+		let s = math.Sin(angleRad) as F32
+		var out = Mat4.Identity()
+		out.m[0] = c
+		out.m[1] = s
+		out.m[4] = -s
+		out.m[5] = c
+		out
+	}
+
+	/// Returns a right-handed rotation matrix around the Y axis by `angleRad` radians.
+	pub fun RotationY(angleRad: F64) -> Mat4 {
+		let c = math.Cos(angleRad) as F32
+		let s = math.Sin(angleRad) as F32
+		var out = Mat4.Identity()
+		out.m[0] = c
+		out.m[2] = -s
+		out.m[8] = s
+		out.m[10] = c
+		out
+	}
+
+	/// Returns a right-handed OpenGL orthographic projection matrix (`z in [-1, 1]`).
+	pub fun Ortho(left: F32, right: F32, bottom: F32, top: F32, near: F32, far: F32) -> Mat4 {
+		var out = Mat4.Identity()
+		let rl = right - left
+		let tb = top - bottom
+		let fn = far - near
+		out.m[0] = 2.0 as F32 / rl
+		out.m[5] = 2.0 as F32 / tb
+		out.m[10] = -2.0 as F32 / fn
+		out.m[12] = -(right + left) / rl
+		out.m[13] = -(top + bottom) / tb
+		out.m[14] = -(far + near) / fn
+		out
+	}
+
+	/// Returns a right-handed OpenGL perspective projection matrix (`fovYRad` vertical FOV, `z in [-1, 1]`).
+	pub fun Perspective(fovYRad: F64, aspect: F32, near: F32, far: F32) -> Mat4 {
+		let f = (1.0 / math.Tan(fovYRad * 0.5)) as F32
+		let nf = near - far
+		var out = Mat4.Zero()
+		out.m[0] = f / aspect
+		out.m[5] = f
+		out.m[10] = (far + near) / nf
+		out.m[11] = -1.0 as F32
+		out.m[14] = 2.0 as F32 * far * near / nf
+		out
+	}
+
+	/// Multiplies two column-major 4x4 matrices (`self * other`).
+	pub fun Mul(self, other: Mat4) -> Mat4 {
+		var res: Array[F32, 16] = Array.Zero()
+		var col: I64 = 0
+		for col < 4 {
+			var row: I64 = 0
+			for row < 4 {
+				var sum: F32 = 0.0 as F32
+				var k: I64 = 0
+				for k < 4 {
+					sum += self.m[k * 4 + row] * other.m[col * 4 + k]
+					k += 1
+				}
+				res[col * 4 + row] = sum
+				row += 1
+			}
+			col += 1
+		}
+		Mat4{ m: res }
+	}
+
+	/// Returns the transpose of this matrix.
+	pub fun Transpose(self) -> Mat4 {
+		var res: Array[F32, 16] = Array.Zero()
+		var col: I64 = 0
+		for col < 4 {
+			var row: I64 = 0
+			for row < 4 {
+				res[col * 4 + row] = self.m[row * 4 + col]
+				row += 1
+			}
+			col += 1
+		}
+		Mat4{ m: res }
+	}
+
+	/// Transforms a 3D point `(x, y, z, 1)` by this matrix (with perspective divide when `w != 0`).
+	pub fun TransformPoint(self, p: Vec3F32) -> Vec3F32 {
+		let rx = self.m[0] * p.x + self.m[4] * p.y + self.m[8] * p.z + self.m[12]
+		let ry = self.m[1] * p.x + self.m[5] * p.y + self.m[9] * p.z + self.m[13]
+		let rz = self.m[2] * p.x + self.m[6] * p.y + self.m[10] * p.z + self.m[14]
+		let rw = self.m[3] * p.x + self.m[7] * p.y + self.m[11] * p.z + self.m[15]
+		if rw != 0.0 as F32 && rw != 1.0 as F32 {
+			return Vec3F32{ x: rx / rw; y: ry / rw; z: rz / rw }
+		}
+		Vec3F32{ x: rx; y: ry; z: rz }
+	}
+}
