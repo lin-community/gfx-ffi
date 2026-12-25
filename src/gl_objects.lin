@@ -1,0 +1,430 @@
+//! High-level managed OpenGL 3.3 Core render state machine and shader program wrapper.
+
+const GL_MAX_SHADER_SOURCE_BYTES: I64 = 1_048_576
+const GL_MAX_UNIFORM_NAME_BYTES: I64 = 256
+const GL_MAX_TEXTURE_DIM: I32 = 16384 as I32
+const GL_MAX_MESH_INDICES: I64 = 67_108_864
+const GL_MAX_TEXTURE_UNITS: U32 = 32u32
+const GL_MAX_I32: I64 = 2_147_483_647
+
+// --- Internal Validation & Lifecycle Helpers ---
+
+fun HasInteriorNulByte(s: String) -> Bool {
+	var i: I64 = 0
+	let n = s.Len()
+	for i < n {
+		if s.ByteAt(i) == 0u8 {
+			return true
+		}
+		i += 1
+	}
+	false
+}
+
+fun ValidateShaderSource(src: String, label: String) -> Unit ! GfxError {
+	let n = src.Len()
+	if n == 0 {
+		return .Err(GfxError.InvalidArgument(label + " shader source must not be empty"))
+	}
+	if n > GL_MAX_SHADER_SOURCE_BYTES {
+		return .Err(GfxError.InvalidArgument(label + " shader source exceeds 1 MiB limit"))
+	}
+	if HasInteriorNulByte(src) {
+		return .Err(GfxError.InvalidArgument(label + " shader source contains an interior NUL byte"))
+	}
+	.Ok(.())
+}
+
+fun ValidateUniformName(name: String) -> Unit ! GfxError {
+	let n = name.Len()
+	if n == 0 {
+		return .Err(GfxError.InvalidArgument("uniform name must not be empty"))
+	}
+	if n > GL_MAX_UNIFORM_NAME_BYTES {
+		return .Err(GfxError.InvalidArgument("uniform name exceeds 256-byte limit"))
+	}
+	if HasInteriorNulByte(name) {
+		return .Err(GfxError.InvalidArgument("uniform name contains an interior NUL byte"))
+	}
+	.Ok(.())
+}
+
+fun ValidateTextureDim(width: I32, height: I32) -> Unit ! GfxError {
+	if width < 1 as I32 || width > GL_MAX_TEXTURE_DIM || height < 1 as I32 || height > GL_MAX_TEXTURE_DIM {
+		return .Err(GfxError.InvalidArgument("texture dimensions must be in [1, 16384]"))
+	}
+	.Ok(.())
+}
+
+fun RequireOpenGlLoader(loader: GlLoader) -> ^GlLoaderLifecycle ! GfxError {
+	if loader.lifecycle.closed || loader.lifecycle.unloaded {
+		return .Err(GfxError.NullLoader("GlLoader has been closed"))
+	}
+	.Ok(loader.lifecycle)
+}
+
+fun AcquireGlLoaderObject(lifecycle: ?^GlLoaderLifecycle) {
+	if let .Some(lc) = lifecycle {
+		lc.liveObjects += 1
+	}
+}
+
+fun ShouldIssueGlDelete(lifecycle: ?^GlLoaderLifecycle) -> Bool {
+	match lifecycle {
+		.None => true
+		.Some(lc) => !lc.unloaded
+	}
+}
+
+fun ReleaseGlLoaderObject(lifecycle: ?^GlLoaderLifecycle) {
+	if let .Some(lc) = lifecycle {
+		lc.liveObjects -= 1
+		MaybeUnloadGlLoader(lc)
+	}
+}
+
+fun SafeDeleteShader(api: GlApi, shader: U32) {
+	if shader != 0u32 {
+		_ = api.DeleteShader(shader)
+	}
+}
+
+fun SafeDetachShader(api: GlApi, program: U32, shader: U32) {
+	if program != 0u32 && shader != 0u32 {
+		_ = api.DetachShader(program, shader)
+	}
+}
+
+fun SafeDeleteProgram(api: GlApi, program: U32) {
+	if program != 0u32 {
+		_ = api.DeleteProgram(program)
+	}
+}
+
+// --- 1. Render State Machine ---
+
+/// Face culling mode for OpenGL rasterization.
+pub enum GlCullMode {
+	None
+	Back
+	Front
+}
+
+/// Color blending mode for OpenGL fragment output.
+pub enum GlBlendMode {
+	Opaque
+	Alpha
+	Additive
+}
+
+/// Declarative OpenGL 3.3 Core rasterization/depth/blend state bundle.
+pub struct GlRenderState {
+	pub depthTest: Bool = true
+	pub depthWrite: Bool = true
+	pub depthFunc: U32 = GL_LESS
+	pub cullMode: GlCullMode = .Back
+	pub frontFaceCcw: Bool = true
+	pub blendMode: GlBlendMode = .Opaque
+}
+
+def GlRenderState {
+	pub fun Default() -> GlRenderState {
+		GlRenderState{}
+	}
+
+	pub fun Opaque3D() -> GlRenderState {
+		GlRenderState{
+			depthTest: true
+			depthWrite: true
+			depthFunc: GL_LESS
+			cullMode: .Back
+			frontFaceCcw: true
+			blendMode: .Opaque
+		}
+	}
+
+	pub fun TransparentAlpha() -> GlRenderState {
+		GlRenderState{
+			depthTest: true
+			depthWrite: false
+			depthFunc: GL_LESS
+			cullMode: .Back
+			frontFaceCcw: true
+			blendMode: .Alpha
+		}
+	}
+
+	pub fun UiOverlay() -> GlRenderState {
+		GlRenderState{
+			depthTest: false
+			depthWrite: false
+			depthFunc: GL_ALWAYS
+			cullMode: .None
+			frontFaceCcw: true
+			blendMode: .Alpha
+		}
+	}
+
+	/// Applies all state toggles on `api` and checks GL error status.
+	pub fun Apply(self, api: GlApi) -> Unit ! GfxError {
+		if self.depthTest {
+			try api.Enable(GL_DEPTH_TEST)
+		} else {
+			try api.Disable(GL_DEPTH_TEST)
+		}
+		try api.DepthMask(self.depthWrite)
+		try api.DepthFunc(self.depthFunc)
+		match self.cullMode {
+			.None => try api.Disable(GL_CULL_FACE)
+			.Back => {
+				try api.Enable(GL_CULL_FACE)
+				try api.CullFace(GL_BACK)
+			}
+			.Front => {
+				try api.Enable(GL_CULL_FACE)
+				try api.CullFace(GL_FRONT)
+			}
+		}
+		if self.frontFaceCcw {
+			try api.FrontFace(GL_CCW)
+		} else {
+			try api.FrontFace(GL_CW)
+		}
+		match self.blendMode {
+			.Opaque => try api.Disable(GL_BLEND)
+			.Alpha => {
+				try api.Enable(GL_BLEND)
+				try api.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+			}
+			.Additive => {
+				try api.Enable(GL_BLEND)
+				try api.BlendFunc(GL_SRC_ALPHA, GL_ONE)
+			}
+		}
+		api.CheckError("GlRenderState.Apply")
+	}
+}
+
+// --- 2. Shader Program ---
+
+struct GlObjectState {
+	id: U32
+	destroyed: Bool
+	api: GlApi
+	lifecycle: ?^GlLoaderLifecycle
+	uniformCache: Map[String, I32]
+}
+
+/// Managed OpenGL shader program handle (`GLuint`) with idempotent `Destroy`.
+/// Value copies share the same lifecycle state; `Destroy` calls `glDeleteProgram` at most once.
+pub struct GlShaderProgram {
+	state: ^GlObjectState
+}
+
+fun CompileSingleShader(api: GlApi, shaderType: U32, src: String, label: String) -> U32 ! GfxError {
+	let shader = try api.CreateShader(shaderType)
+	if shader == 0u32 {
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, label + " glCreateShader returned 0"))
+	}
+	var committed = false
+	defer {
+		if !committed {
+			SafeDeleteShader(api, shader)
+		}
+	}
+	try api.ShaderSource(shader, src)
+	try api.CompileShader(shader)
+	let status = try api.GetShaderiv(shader, GL_COMPILE_STATUS)
+	if status == 0 as I32 {
+		let logLen = match api.GetShaderiv(shader, GL_INFO_LOG_LENGTH) {
+			.Ok(n) => n
+			.Err(_) => GL_MAX_INFO_LOG_BYTES
+		}
+		let log = match api.GetShaderInfoLog(shader, logLen) {
+			.Ok(msg) => msg
+			.Err(_) => ""
+		}
+		let detail = if log.Len() > 0 { ": " + log } else { "" }
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, label + " shader compile failed" + detail))
+	}
+	committed = true
+	.Ok(shader)
+}
+
+fun CompileProgramInternal(
+	api: GlApi,
+	vertexSrc: String,
+	fragmentSrc: String,
+	lifecycle: ?^GlLoaderLifecycle
+) -> GlShaderProgram ! GfxError {
+	try ValidateShaderSource(vertexSrc, "vertex")
+	try ValidateShaderSource(fragmentSrc, "fragment")
+
+	let vs = try CompileSingleShader(api, GL_VERTEX_SHADER, vertexSrc, "vertex")
+	var vsOwned = true
+	defer {
+		if vsOwned {
+			SafeDeleteShader(api, vs)
+		}
+	}
+	let fs = try CompileSingleShader(api, GL_FRAGMENT_SHADER, fragmentSrc, "fragment")
+	var fsOwned = true
+	defer {
+		if fsOwned {
+			SafeDeleteShader(api, fs)
+		}
+	}
+
+	let program = try api.CreateProgram()
+	if program == 0u32 {
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, "glCreateProgram returned 0"))
+	}
+	var committed = false
+	defer {
+		if !committed {
+			SafeDetachShader(api, program, vs)
+			SafeDetachShader(api, program, fs)
+			SafeDeleteProgram(api, program)
+		}
+	}
+
+	try api.AttachShader(program, vs)
+	try api.AttachShader(program, fs)
+	try api.LinkProgram(program)
+	SafeDetachShader(api, program, vs)
+	SafeDetachShader(api, program, fs)
+	SafeDeleteShader(api, vs)
+	vsOwned = false
+	SafeDeleteShader(api, fs)
+	fsOwned = false
+
+	let linkStatus = try api.GetProgramiv(program, GL_LINK_STATUS)
+	if linkStatus == 0 as I32 {
+		let logLen = match api.GetProgramiv(program, GL_INFO_LOG_LENGTH) {
+			.Ok(n) => n
+			.Err(_) => GL_MAX_INFO_LOG_BYTES
+		}
+		let log = match api.GetProgramInfoLog(program, logLen) {
+			.Ok(msg) => msg
+			.Err(_) => ""
+		}
+		let detail = if log.Len() > 0 { ": " + log } else { "" }
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, "shader program link failed" + detail))
+	}
+	try api.CheckError("GlShaderProgram.Compile")
+
+	committed = true
+	AcquireGlLoaderObject(lifecycle)
+	.Ok(GlShaderProgram{
+		state: box GlObjectState{
+			id: program
+			destroyed: false
+			api: api
+			lifecycle: lifecycle
+			uniformCache: Map.New()
+		}
+	})
+}
+
+def GlShaderProgram {
+	/// Compiles vertex + fragment GLSL shaders, links a program, collects full compile/link info logs
+	/// on failure, detaches & deletes intermediate shader objects on every exit path, and checks GL errors.
+	pub fun Compile(api: GlApi, vertexSrc: String, fragmentSrc: String) -> GlShaderProgram ! GfxError {
+		CompileProgramInternal(api, vertexSrc, fragmentSrc, .None)
+	}
+
+	/// Same as `Compile`, additionally binding `loader`'s lifecycle refcount to defer `dlclose`.
+	pub fun CompileWithLoader(
+		loader: GlLoader,
+		api: GlApi,
+		vertexSrc: String,
+		fragmentSrc: String
+	) -> GlShaderProgram ! GfxError {
+		let lc = try RequireOpenGlLoader(loader)
+		CompileProgramInternal(api, vertexSrc, fragmentSrc, .Some(lc))
+	}
+
+	pub fun Id(self) -> U32 {
+		self.state.id
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Use(self) -> Unit ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlShaderProgram has been destroyed"))
+		}
+		self.state.api.UseProgram(self.state.id)
+	}
+
+	pub fun UniformLocation(self, name: String) -> I32 ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlShaderProgram has been destroyed"))
+		}
+		try ValidateUniformName(name)
+		if let .Some(cached) = self.state.uniformCache.Get(name) {
+			return .Ok(cached)
+		}
+		let loc = try self.state.api.GetUniformLocation(self.state.id, name)
+		if loc >= 0 as I32 {
+			self.state.uniformCache.Set(name, loc)
+		}
+		.Ok(loc)
+	}
+
+	pub fun SetInt(self, name: String, value: I32) -> Unit ! GfxError {
+		let loc = try self.UniformLocation(name)
+		if loc < 0 as I32 {
+			return .Ok(.())
+		}
+		self.state.api.Uniform1i(loc, value)
+	}
+
+	pub fun SetFloat(self, name: String, value: F32) -> Unit ! GfxError {
+		let loc = try self.UniformLocation(name)
+		if loc < 0 as I32 {
+			return .Ok(.())
+		}
+		self.state.api.Uniform1f(loc, value)
+	}
+
+	pub fun SetVec3(self, name: String, x: F32, y: F32, z: F32) -> Unit ! GfxError {
+		let loc = try self.UniformLocation(name)
+		if loc < 0 as I32 {
+			return .Ok(.())
+		}
+		self.state.api.Uniform3f(loc, x, y, z)
+	}
+
+	pub fun SetVec4(self, name: String, x: F32, y: F32, z: F32, w: F32) -> Unit ! GfxError {
+		let loc = try self.UniformLocation(name)
+		if loc < 0 as I32 {
+			return .Ok(.())
+		}
+		self.state.api.Uniform4f(loc, x, y, z, w)
+	}
+
+	pub fun SetMat4(self, name: String, mat: Mat4) -> Unit ! GfxError {
+		let loc = try self.UniformLocation(name)
+		if loc < 0 as I32 {
+			return .Ok(.())
+		}
+		self.state.api.UniformMatrix4fv(loc, false, mat)
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		self.state.uniformCache = Map.New()
+		let id = self.state.id
+		self.state.id = 0u32
+		if id != 0u32 && ShouldIssueGlDelete(self.state.lifecycle) {
+			_ = self.state.api.DeleteProgram(id)
+		}
+		ReleaseGlLoaderObject(self.state.lifecycle)
+	}
+}

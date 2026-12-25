@@ -1,53 +1,71 @@
 # gfx-ffi
 
-Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **OpenGL 4.6** in Lin, with pure-Lin `VertexLayout` and column-major `Mat4` helpers. Zero compile-time `@Link` dependencies; 100% headless CI-safe.
+Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **OpenGL 3.3 Core / 4.6** in Lin, with pure-Lin `VertexLayout`, column-major `Mat4` helpers, and managed OpenGL 3.3 Core GPU objects. Zero compile-time `@Link` dependencies; 100% headless CI-safe.
 
 ## Features
 
 - **Dynamic Cross-Platform Loader (`src/loader.lin`)**:
-  - Delegates runtime shared-library loading, symbol resolution, and safe handle closing to [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.2` as of `0.1.3`), built on `core.ffi` C ABI types and `std.ffi` NUL-terminated string helpers.
+  - Delegates runtime shared-library loading, symbol resolution, and safe handle closing to [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.4`).
   - Supports `LIN_VULKAN_LIB` and `LIN_OPENGL_LIB` environment overrides as well as standard platform paths (`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`, OpenGL framework / `libGL.so.1` / `opengl32.dll`).
   - Gracefully returns `.Err(GfxError.LibraryNotFound(...))` when graphics drivers are absent (e.g. headless CI).
   - Rejects interior NUL bytes in native library paths, symbol names, shader sources, uniform names, and application/engine names with structured errors instead of truncating C strings.
 - **Vulkan 1.3 (`src/vk_constants.lin`, `src/vk_types.lin`, `src/vk_loader.lin`)**:
   - `VK_MAKE_API_VERSION` and variant/major/minor/patch decoders (`VK_API_VERSION_1_0`..`1_3`).
   - Canonical `VkResult`, `VkStructureType`, `VkFormat`, `VkBufferUsageFlags`, `VkShaderStageFlags`, and `VkPrimitiveTopology` constants.
-  - `@ReprC` C ABI structs: `VkApplicationInfo`, `VkInstanceCreateInfo`, `VkBufferCreateInfo`, `VkViewport`, `VkRect2D`, `VkOffset2D`, `VkExtent2D`, `VkExtent3D`, `VkClearColorValue`, `VkSubmitInfo`.
-  - Dynamic `VkEntry` loader (`vkGetInstanceProcAddr`, `vkEnumerateInstanceVersion`, `vkCreateInstance`, `vkDestroyInstance`, `vkEnumeratePhysicalDevices`).
-  - Safe lifecycle ownership: `VkEntry.Close()` invalidates all entry copies immediately and defers shared-library unload while live `VkInstance` handles remain; `VkInstance.Destroy()` is idempotent across copies and never calls a stale destroy pointer after unload.
-- **OpenGL 4.6 (`src/gl_constants.lin`, `src/gl_loader.lin`, `src/gl_api.lin`, `src/geometry.lin`)**:
-  - Canonical OpenGL constants (buffers, shaders, textures, primitives, clear masks, error codes).
-  - `GlLoader` supporting both OS library symbols and user-supplied `getProcAddress` callbacks (e.g. from GLFW or SDL3).
-  - `GlApi` wrappers for buffers, VAOs, shaders, programs, uniforms, textures, draw calls, viewport, clear, and error checks.
-  - Pure-Lin `VertexLayout` stride/offset builder and column-major `Mat4` matrix math.
+  - `@ReprC` C ABI structs and dynamic `VkEntry` / `VkInstance` loader with deferred unload while live instances exist.
+- **OpenGL 3.3 Core / 4.6 (`src/gl_constants.lin`, `src/gl_loader.lin`, `src/gl_api.lin`, `src/gl_api_ext.lin`, `src/gl_objects.lin`, `src/gl_mesh.lin`, `src/gl_texture_fbo.lin`, `src/geometry.lin`)**:
+  - Canonical OpenGL constants (buffers, shaders, textures, depth formats, culling, blending, framebuffers, error/status formatters).
+  - `GlLoader` supporting both OS library symbols and user-supplied `getProcAddress` callbacks, with `liveObjects` refcount deferring `dynload.Close` until all `*WithLoader` GPU objects are destroyed.
+  - `GlApi` safe wrappers covering buffers, sub-data, VAOs, shaders, info logs (capped at 65536 bytes), programs, uniforms, textures, mipmaps, framebuffers, state toggles, draw calls, viewport, clear, and error checks.
+  - Managed GPU objects and render state machine: `GlCullMode`, `GlBlendMode`, `GlRenderState` (`Default`, `Opaque3D`, `TransparentAlpha`, `UiOverlay`, `Apply`), `GlShaderProgram` (with uniform location cache and zero-leak compile/link rollback), `GlMesh` (`VAO`/`VBO`/optional `EBO`), `GlTexture2D` (`RGBA8888` / `Depth`), and `GlFramebuffer` (offscreen color and depth-only shadow maps with completeness validation).
+  - Pure-Lin `VertexLayout` stride/offset builder and right-handed column-major `Mat4` matrix math (`z in [-1, 1]`).
 
-## Usage
+## Installation
+
+Add `gfx-ffi` to `lin.toml` using the underscore alias:
+
+```toml
+[dependencies]
+gfx_ffi = { pkg = "lin-community/gfx-ffi", version = ">=0.2.0" }
+```
+
+## Quick Start
 
 ```lin
 import gfx_ffi
 
-pub fun Main() {
-	// Vulkan 1.3 dynamic loader
-	match gfx_ffi.VkEntry.Load() {
-		.Ok(entry) => {
-			var vk = entry
-			defer { vk.Close() }
-			if let .Ok(ver) = vk.EnumerateInstanceVersion() {
-				Println("Vulkan " + gfx_ffi.VkFormatApiVersion(ver))
-			}
-		}
-		.Err(e) => Println("Vulkan unavailable: " + e.ToString())
-	}
+pub fun RenderFrame(loader: gfx_ffi.GlLoader, api: gfx_ffi.GlApi, vsSrc: String, fsSrc: String) -> Unit ! gfx_ffi.GfxError {
+	var shader = try gfx_ffi.GlShaderProgram.CompileWithLoader(loader, api, vsSrc, fsSrc)
+	defer { shader.Destroy() }
 
-	// Pure-Lin vertex layout & transform matrix
-	let layout = gfx_ffi.VertexLayout.New()
-		.Push(0u32, "aPos", .Vec3)
-		.Push(1u32, "aUv", .Vec2)
-	let mvp = gfx_ffi.Mat4.Translation(0.0 as F32, 1.0 as F32, -5.0 as F32)
-	Println("Vertex stride: " + layout.Stride().ToString())
-	_ = mvp
+	let state = gfx_ffi.GlRenderState.Opaque3D()
+	try state.Apply(api)
+
+	let proj = gfx_ffi.Mat4.Perspective(1.04719755, 16.0 as F32 / 9.0 as F32, 0.1 as F32, 100.0 as F32)
+	try shader.Use()
+	try shader.SetMat4("uMvp", proj)
+	.Ok(.())
 }
 ```
+
+## Performance Baselines
+
+Measured serially on an idle host (`lin bench 0.21.3` | `aarch64-macos` | `samples=5`, `warmup=50ms`, `time=200ms`):
+
+| Benchmark | 0.1.5 Baseline | 0.2.0 Median | Allocs / op | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| `BenchMat4Mul` | 74.1 ns | 66.4 ns (±2.3%) | 0 B / 0 | Existing baseline |
+| `BenchVertexLayoutBuild` | 6.9 µs | 6.4 µs (±1.2%) | 879 B / 9 | Existing baseline |
+| `BenchVkApiVersionFormat` | 4.8 µs | 4.5 µs (±0.4%) | 256 B / 10 | Existing baseline |
+| `BenchGlRenderStateApplyMock` | — | 2.1 µs (±0.5%) | 0 B / 0 | New 0.2.0 mock state apply |
+| `BenchGlShaderUniformCacheMock` | — | 328.8 ns (±0.9%) | 0 B / 0 | New 0.2.0 steady-state uniform cache hit |
+
+## Known Limitations
+
+1. **GL context thread affinity**: OpenGL 3.3 Core object operations must run on the thread holding the current GL context; only read-only math/layout/state values (`Mat4`, `VertexLayout`, `GlRenderState`) are safe to share across threads.
+2. **Vulkan high-level objects deferred**: `0.2.0` adds managed OpenGL 3.3 Core objects; Vulkan remains at the `VkEntry`/`VkInstance` binding layer.
+3. **Non-pure `(ffi)` package**: Real GPU calls require native dynamic libraries (`--bare` / `wasm32` / `js` can only use pure math/layout helpers and mocks).
+4. **Single `glGetError()` check**: `api.CheckError` reads one `glGetError()` value per call; clear stale GL errors left by external code before creating objects.
 
 ## License
 

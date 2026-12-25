@@ -75,7 +75,9 @@ def GfxError {
 
 def GfxError: ToString {
 	pub fun ToString(self) -> String {
-		if self.message.Len() == 0 { return self.kind.ToString() }
+		if self.message.Len() == 0 {
+			return self.kind.ToString()
+		}
 		self.message
 	}
 }

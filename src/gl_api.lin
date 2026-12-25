@@ -50,6 +50,24 @@ def GlApi {
 			glTexImage2D: .None
 			glDrawArrays: .None
 			glDrawElements: .None
+			glGetShaderInfoLog: .None
+			glGetProgramInfoLog: .None
+			glDetachShader: .None
+			glBufferSubData: .None
+			glTexSubImage2D: .None
+			glPixelStorei: .None
+			glGenerateMipmap: .None
+			glGenFramebuffers: .None
+			glDeleteFramebuffers: .None
+			glBindFramebuffer: .None
+			glFramebufferTexture2D: .None
+			glCheckFramebufferStatus: .None
+			glDrawBuffer: .None
+			glReadBuffer: .None
+			glCullFace: .None
+			glFrontFace: .None
+			glDepthFunc: .None
+			glDepthMask: .None
 		}
 	}
 
@@ -233,7 +251,15 @@ def GlApi {
 		.Ok(.())
 	}
 
-	pub fun VertexAttribPointer(self, index: U32, size: I32, typ: U32, normalized: Bool, stride: I32, offsetBytes: I64) -> Unit ! GfxError {
+	pub fun VertexAttribPointer(
+		self,
+		index: U32,
+		size: I32,
+		typ: U32,
+		normalized: Bool,
+		stride: I32,
+		offsetBytes: I64
+	) -> Unit ! GfxError {
 		let fnPtr = match self.glVertexAttribPointer {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("glVertexAttribPointer unavailable"))
@@ -493,7 +519,18 @@ def GlApi {
 		.Ok(.())
 	}
 
-	pub fun TexImage2D(self, target: U32, level: I32, internalFormat: I32, width: I32, height: I32, border: I32, format: U32, typ: U32, pixels: ?*ffi.CVoid) -> Unit ! GfxError {
+	pub fun TexImage2D(
+		self,
+		target: U32,
+		level: I32,
+		internalFormat: I32,
+		width: I32,
+		height: I32,
+		border: I32,
+		format: U32,
+		typ: U32,
+		pixels: ?*ffi.CVoid
+	) -> Unit ! GfxError {
 		let fnPtr = match self.glTexImage2D {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("glTexImage2D unavailable"))

@@ -115,7 +115,11 @@ def VertexLayout {
 		for a in self.attributes {
 			attrs.Push(a)
 		}
-		let nextStride = if bytes > 0 { self.stride + bytes } else { self.stride }
+		let nextStride = if bytes > 0 {
+			self.stride + bytes
+		} else {
+			self.stride
+		}
 		VertexLayout{ attributes: attrs; stride: nextStride }
 	}
 
@@ -134,7 +138,14 @@ def VertexLayout {
 		let strideI32 = self.stride as I32
 		for attr in self.attributes {
 			try api.EnableVertexAttribArray(attr.location)
-			try api.VertexAttribPointer(attr.location, attr.format.ComponentCount(), attr.format.GlType(), attr.format.IsNormalized(), strideI32, attr.offset)
+			try api.VertexAttribPointer(
+				attr.location,
+				attr.format.ComponentCount(),
+				attr.format.GlType(),
+				attr.format.IsNormalized(),
+				strideI32,
+				attr.offset
+			)
 		}
 		.Ok(.())
 	}

@@ -1,0 +1,232 @@
+//! Managed OpenGL 3.3 Core mesh (`VAO` + `VBO` + optional `EBO`) with idempotent `Destroy`.
+
+import core.ffi
+
+struct GlMeshState {
+	vao: U32
+	vbo: U32
+	ebo: U32
+	vertexCount: I32
+	indexCount: I32
+	stride: I64
+	capacityBytes: I64
+	indexType: U32
+	destroyed: Bool
+	api: GlApi
+	lifecycle: ?^GlLoaderLifecycle
+}
+
+/// Managed OpenGL indexed/non-indexed mesh (`VAO` + `VBO` + optional `EBO`) with idempotent `Destroy`.
+pub struct GlMesh {
+	state: ^GlMeshState
+}
+
+fun CreateMeshInternal(
+	api: GlApi,
+	layout: VertexLayout,
+	vertices: Slice[U8],
+	indices: Slice[U32],
+	dynamicDraw: Bool,
+	lifecycle: ?^GlLoaderLifecycle
+) -> GlMesh ! GfxError {
+	let stride = layout.Stride()
+	if stride <= 0 {
+		return .Err(GfxError.InvalidArgument("mesh vertex layout stride must be > 0"))
+	}
+	let vbytes = vertices.Len()
+	if vbytes <= 0 || vbytes % stride != 0 {
+		return .Err(GfxError.InvalidArgument("mesh vertex buffer length must be > 0 and a multiple of stride"))
+	}
+	let vcount64 = vbytes / stride
+	if vcount64 > GL_MAX_I32 {
+		return .Err(GfxError.InvalidArgument("mesh vertex count exceeds I32 range"))
+	}
+	let icount64 = indices.Len()
+	if icount64 > GL_MAX_MESH_INDICES {
+		return .Err(GfxError.InvalidArgument("mesh index count exceeds limit"))
+	}
+	let usage = if dynamicDraw {
+		GL_DYNAMIC_DRAW
+	} else {
+		GL_STATIC_DRAW
+	}
+
+	var vao: U32 = 0u32
+	var vbo: U32 = 0u32
+	var ebo: U32 = 0u32
+	var committed = false
+	defer {
+		if !committed {
+			if ebo != 0u32 {
+				_ = api.DeleteBuffer(ebo)
+			}
+			if vbo != 0u32 {
+				_ = api.DeleteBuffer(vbo)
+			}
+			if vao != 0u32 {
+				_ = api.DeleteVertexArray(vao)
+			}
+		}
+	}
+
+	vao = try api.GenVertexArray()
+	if vao == 0u32 {
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, "glGenVertexArrays returned 0"))
+	}
+	try api.BindVertexArray(vao)
+
+	vbo = try api.GenBuffer()
+	if vbo == 0u32 {
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, "glGenBuffers returned 0 for VBO"))
+	}
+	try api.BindBuffer(GL_ARRAY_BUFFER, vbo)
+	fixed (vertices) {
+		// SAFETY: `vertices` is pinned by `fixed` with `vbytes == vertices.Len() > 0` for the synchronous upload.
+		let vptr = unsafe { vertices.AsPtr() as *ffi.CVoid }
+		try api.BufferData(GL_ARRAY_BUFFER, vbytes, .Some(vptr), usage)
+	}
+
+	try layout.ApplyToGl(api)
+
+	if icount64 > 0 {
+		ebo = try api.GenBuffer()
+		if ebo == 0u32 {
+			return .Err(GfxError.GlError(GL_INVALID_OPERATION, "glGenBuffers returned 0 for EBO"))
+		}
+		try api.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo)
+		let ibytes = icount64 * 4
+		fixed (indices) {
+			// SAFETY: `indices` is pinned by `fixed`; `ibytes == indices.Len() * 4` matches `Slice[U32]` layout.
+			let iptr = unsafe { indices.AsPtr() as *ffi.CVoid }
+			try api.BufferData(GL_ELEMENT_ARRAY_BUFFER, ibytes, .Some(iptr), usage)
+		}
+	}
+
+	try api.CheckError("GlMesh.Create")
+	committed = true
+	AcquireGlLoaderObject(lifecycle)
+	.Ok(GlMesh{
+		state: box GlMeshState{
+			vao: vao
+			vbo: vbo
+			ebo: ebo
+			vertexCount: vcount64 as I32
+			indexCount: icount64 as I32
+			stride: stride
+			capacityBytes: vbytes
+			indexType: GL_UNSIGNED_INT
+			destroyed: false
+			api: api
+			lifecycle: lifecycle
+		}
+	})
+}
+
+def GlMesh {
+	/// Creates a VAO + VBO + optional EBO, uploads vertex/index bytes (checking overflow & layout alignment),
+	/// applies `layout`, and validates GL error state. Cleans up partial handles on any failure path.
+	pub fun Create(
+		api: GlApi,
+		layout: VertexLayout,
+		vertices: Slice[U8],
+		indices: Slice[U32],
+		dynamicDraw: Bool
+	) -> GlMesh ! GfxError {
+		CreateMeshInternal(api, layout, vertices, indices, dynamicDraw, .None)
+	}
+
+	/// Same as `Create`, additionally binding `loader`'s lifecycle refcount to defer `dlclose`.
+	pub fun CreateWithLoader(
+		loader: GlLoader,
+		api: GlApi,
+		layout: VertexLayout,
+		vertices: Slice[U8],
+		indices: Slice[U32],
+		dynamicDraw: Bool
+	) -> GlMesh ! GfxError {
+		let lc = try RequireOpenGlLoader(loader)
+		CreateMeshInternal(api, layout, vertices, indices, dynamicDraw, .Some(lc))
+	}
+
+	pub fun Vao(self) -> U32 {
+		self.state.vao
+	}
+
+	pub fun Vbo(self) -> U32 {
+		self.state.vbo
+	}
+
+	pub fun Ebo(self) -> U32 {
+		self.state.ebo
+	}
+
+	pub fun VertexCount(self) -> I32 {
+		self.state.vertexCount
+	}
+
+	pub fun IndexCount(self) -> I32 {
+		self.state.indexCount
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	/// Updates an existing VBO byte range (`offsetBytes + data.Len() <= capacityBytes`).
+	pub fun UpdateVertices(var self, offsetBytes: I64, data: Slice[U8]) -> Unit ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlMesh has been destroyed"))
+		}
+		let n = data.Len()
+		if offsetBytes < 0 || offsetBytes > self.state.capacityBytes || n > self.state.capacityBytes - offsetBytes {
+			return .Err(GfxError.InvalidArgument("GlMesh.UpdateVertices range exceeds VBO capacity"))
+		}
+		if n == 0 {
+			return .Ok(.())
+		}
+		try self.state.api.BindBuffer(GL_ARRAY_BUFFER, self.state.vbo)
+		fixed (data) {
+			// SAFETY: `data` is pinned by `fixed` with `n == data.Len() > 0` for the synchronous upload.
+			let ptr = unsafe { data.AsPtr() as *ffi.CVoid }
+			try self.state.api.BufferSubData(GL_ARRAY_BUFFER, offsetBytes, n, .Some(ptr))
+		}
+		self.state.api.CheckError("GlMesh.UpdateVertices")
+	}
+
+	/// Binds VAO and issues `glDrawElements` (when `indexCount > 0`) or `glDrawArrays`.
+	pub fun Draw(self, mode: U32) -> Unit ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlMesh has been destroyed"))
+		}
+		try self.state.api.BindVertexArray(self.state.vao)
+		if self.state.indexCount > 0 as I32 {
+			return self.state.api.DrawElements(mode, self.state.indexCount, self.state.indexType, 0)
+		}
+		self.state.api.DrawArrays(mode, 0 as I32, self.state.vertexCount)
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let ebo = self.state.ebo
+		let vbo = self.state.vbo
+		let vao = self.state.vao
+		self.state.ebo = 0u32
+		self.state.vbo = 0u32
+		self.state.vao = 0u32
+		if ShouldIssueGlDelete(self.state.lifecycle) {
+			if ebo != 0u32 {
+				_ = self.state.api.DeleteBuffer(ebo)
+			}
+			if vbo != 0u32 {
+				_ = self.state.api.DeleteBuffer(vbo)
+			}
+			if vao != 0u32 {
+				_ = self.state.api.DeleteVertexArray(vao)
+			}
+		}
+		ReleaseGlLoaderObject(self.state.lifecycle)
+	}
+}

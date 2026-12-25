@@ -8,7 +8,11 @@ pub fun Main() {
 	let okStr = gfx_ffi.VkResultToString(gfx_ffi.VK_SUCCESS)
 	let glStr = gfx_ffi.GlErrorToString(gfx_ffi.GL_NO_ERROR)
 
-	let layout = gfx_ffi.VertexLayout.New().Push(0u32, "aPos", .Vec3).Push(1u32, "aUv", .Vec2).Push(2u32, "aColor", .UByte4Norm)
+	let layout = gfx_ffi.VertexLayout.New().Push(0u32, "aPos", .Vec3).Push(1u32, "aUv", .Vec2).Push(
+		2u32,
+		"aColor",
+		.UByte4Norm
+	)
 
 	let model = gfx_ffi.Mat4.Translation(1.0 as F32, 2.0 as F32, -3.0 as F32).Mul(gfx_ffi.Mat4.Scale(2.0 as F32, 2.0 as F32, 2.0 as F32))
 	let proj = gfx_ffi.Mat4.Ortho(-1.0 as F32, 1.0 as F32, -1.0 as F32, 1.0 as F32, 0.1 as F32, 100.0 as F32)
@@ -32,5 +36,6 @@ pub fun Main() {
 	Println("stride=" + layout.Stride().ToString() + " attrs=" + layout.AttributeCount().ToString())
 	Println("pt.x=" + pt.x.ToString() + " vp=" + vp.width.ToString() + "x" + ext.height.ToString())
 	Println("buf=" + bufInfo.size.ToString() + " vkCands=" + vkCands.Len().ToString() + " glCands=" + glCands.Len().ToString())
-	Println("emptyApiErr=" + (api.glGetError == .None).ToString() + " nullLoader=" + errPath + " cache=" + cache.Len().ToString())
+	Println("emptyApiErr=" + (api.glGetError == .None).ToString() + " nullLoader=" + errPath +
+		" cache=" + cache.Len().ToString())
 }

@@ -1,4 +1,4 @@
-# Lin Programming Language — LLM Reference (lin 0.21.0)
+# Lin Programming Language — LLM Reference (lin 0.21.3)
 
 > Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
 
@@ -13,7 +13,7 @@
 - **Attributes & Testing**: `@Test fun TestFoo(t: ^testing.Test)`, `@Bench fun BenchFoo(b: ^testing.Bench)`, `@Derive(.Ord, .ToString)`, `@When(BuildTarget.OS == .Windows)`, `@file:When(...)`, `@Embed("file")`, `@Extern("sym", abi: "c")`.
 - **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
 
-## Module `src`
+## Module `gfx_ffi`
 Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.ffi` bindings.
 - `pub enum GfxErrorKind { LibraryNotFound SymbolNotFound InvalidArgument NullLoader VulkanError GlError UnsupportedPlatform }` — Classification of errors returned by `gfx-ffi`.
 - `pub fun GfxErrorKind.ToString(self) -> String`
@@ -100,6 +100,25 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun GlApi.TexImage2D(self, target: U32, level: I32, internalFormat: I32, width: I32, height: I32, border: I32, format: U32, typ: U32, pixels: Option[*ffi.CVoid]) -> Result[Unit,GfxError]`
 - `pub fun GlApi.DrawArrays(self, mode: U32, first: I32, count: I32) -> Result[Unit,GfxError]`
 - `pub fun GlApi.DrawElements(self, mode: U32, count: I32, indexType: U32, offsetBytes: I64) -> Result[Unit,GfxError]`
+- `pub const GL_MAX_INFO_LOG_BYTES: I32` — Upper bound on shader/program info log allocation to defend against bogus driver lengths.
+- `pub fun GlApi.GetShaderInfoLog(self, shader: U32, maxLen: I32) -> Result[String,GfxError]`
+- `pub fun GlApi.GetProgramInfoLog(self, program: U32, maxLen: I32) -> Result[String,GfxError]`
+- `pub fun GlApi.DetachShader(self, program: U32, shader: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.BufferSubData(self, target: U32, offsetBytes: I64, sizeBytes: I64, data: Option[*ffi.CVoid]) -> Result[Unit,GfxError]`
+- `pub fun GlApi.TexSubImage2D(self, target: U32, level: I32, xOffset: I32, yOffset: I32, width: I32, height: I32, format: U32, typ: U32, pixels: Option[*ffi.CVoid]) -> Result[Unit,GfxError]`
+- `pub fun GlApi.PixelStorei(self, pname: U32, param: I32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GenerateMipmap(self, target: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.GenFramebuffer(self) -> Result[U32,GfxError]`
+- `pub fun GlApi.DeleteFramebuffer(self, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.BindFramebuffer(self, target: U32, id: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.FramebufferTexture2D(self, target: U32, attachment: U32, texTarget: U32, texture: U32, level: I32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.CheckFramebufferStatus(self, target: U32) -> Result[U32,GfxError]`
+- `pub fun GlApi.DrawBuffer(self, mode: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.ReadBuffer(self, mode: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.CullFace(self, mode: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.FrontFace(self, mode: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.DepthFunc(self, func: U32) -> Result[Unit,GfxError]`
+- `pub fun GlApi.DepthMask(self, writeEnable: Bool) -> Result[Unit,GfxError]`
 - `pub const GL_NO_ERROR: U32`
 - `pub const GL_INVALID_ENUM: U32`
 - `pub const GL_INVALID_VALUE: U32`
@@ -156,17 +175,59 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub const GL_LINEAR: I32`
 - `pub const GL_REPEAT: I32`
 - `pub const GL_CLAMP_TO_EDGE: I32`
+- `pub const GL_NONE: U32`
 - `pub const GL_DEPTH_TEST: U32`
 - `pub const GL_BLEND: U32`
 - `pub const GL_CULL_FACE: U32`
+- `pub const GL_FRONT: U32`
+- `pub const GL_BACK: U32`
+- `pub const GL_FRONT_AND_BACK: U32`
+- `pub const GL_CW: U32`
+- `pub const GL_CCW: U32`
+- `pub const GL_NEVER: U32`
+- `pub const GL_LESS: U32`
+- `pub const GL_EQUAL: U32`
+- `pub const GL_LEQUAL: U32`
+- `pub const GL_GREATER: U32`
+- `pub const GL_NOTEQUAL: U32`
+- `pub const GL_GEQUAL: U32`
+- `pub const GL_ALWAYS: U32`
+- `pub const GL_ZERO: U32`
+- `pub const GL_ONE: U32`
+- `pub const GL_SRC_COLOR: U32`
+- `pub const GL_ONE_MINUS_SRC_COLOR: U32`
 - `pub const GL_SRC_ALPHA: U32`
 - `pub const GL_ONE_MINUS_SRC_ALPHA: U32`
+- `pub const GL_DST_ALPHA: U32`
+- `pub const GL_ONE_MINUS_DST_ALPHA: U32`
+- `pub const GL_DST_COLOR: U32`
+- `pub const GL_ONE_MINUS_DST_COLOR: U32`
+- `pub const GL_UNPACK_ALIGNMENT: U32`
+- `pub const GL_DEPTH_COMPONENT: U32`
+- `pub const GL_DEPTH_COMPONENT16: U32`
+- `pub const GL_DEPTH_COMPONENT24: U32`
+- `pub const GL_DEPTH_COMPONENT32F: U32`
+- `pub const GL_CLAMP_TO_BORDER: I32`
 - `pub const GL_VENDOR: U32`
 - `pub const GL_RENDERER: U32`
 - `pub const GL_VERSION: U32`
+- `pub const GL_FRAMEBUFFER: U32`
+- `pub const GL_READ_FRAMEBUFFER: U32`
+- `pub const GL_DRAW_FRAMEBUFFER: U32`
+- `pub const GL_COLOR_ATTACHMENT0: U32`
+- `pub const GL_DEPTH_ATTACHMENT: U32`
+- `pub const GL_FRAMEBUFFER_COMPLETE: U32`
+- `pub const GL_FRAMEBUFFER_UNDEFINED: U32`
+- `pub const GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT: U32`
+- `pub const GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: U32`
+- `pub const GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER: U32`
+- `pub const GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER: U32`
+- `pub const GL_FRAMEBUFFER_UNSUPPORTED: U32`
+- `pub const GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE: U32`
 - `pub fun GlErrorToString(code: U32) -> String` — Returns the canonical OpenGL symbolic name for a `GLenum` error code.
+- `pub fun GlFramebufferStatusToString(status: U32) -> String` — Returns the canonical OpenGL symbolic name for a framebuffer completeness status.
 - `pub struct GlLoader { /* private fields */ }` — OpenGL procedure loader backed by either a dynamic OS OpenGL shared library or a user-supplied
-- `pub struct GlApi { pub glGetError: Option[ffi.CFunc[Func()->U32]] pub glViewport: Option[ffi.CFunc[Func(I32,I32,I32,I32)->Unit]] pub glClearColor: Option[ffi.CFunc[Func(F32,F32,F32,F32)->Unit]] pub glClear: Option[ffi.CFunc[Func(U32)->Unit]] pub glEnable: Option[ffi.CFunc[Func(U32)->Unit]] pub glDisable: Option[ffi.CFunc[Func(U32)->Unit]] pub glBlendFunc: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glGetString: Option[ffi.CFunc[Func(U32)->Option[*U8]]] pub glGenBuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteBuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindBuffer: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glBufferData: Option[ffi.CFunc[Func(U32,ISize,Option[*ffi.CVoid],U32)->Unit]] pub glGenVertexArrays: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteVertexArrays: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindVertexArray: Option[ffi.CFunc[Func(U32)->Unit]] pub glEnableVertexAttribArray: Option[ffi.CFunc[Func(U32)->Unit]] pub glVertexAttribPointer: Option[ffi.CFunc[Func(U32,I32,U32,U8,I32,USize)->Unit]] pub glCreateShader: Option[ffi.CFunc[Func(U32)->U32]] pub glShaderSource: Option[ffi.CFunc[Func(U32,I32,*USize,Option[*I32])->Unit]] pub glCompileShader: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetShaderiv: Option[ffi.CFunc[Func(U32,U32,*I32)->Unit]] pub glDeleteShader: Option[ffi.CFunc[Func(U32)->Unit]] pub glCreateProgram: Option[ffi.CFunc[Func()->U32]] pub glAttachShader: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glLinkProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetProgramiv: Option[ffi.CFunc[Func(U32,U32,*I32)->Unit]] pub glUseProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glDeleteProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetUniformLocation: Option[ffi.CFunc[Func(U32,*U8)->I32]] pub glUniform1i: Option[ffi.CFunc[Func(I32,I32)->Unit]] pub glUniform1f: Option[ffi.CFunc[Func(I32,F32)->Unit]] pub glUniform3f: Option[ffi.CFunc[Func(I32,F32,F32,F32)->Unit]] pub glUniform4f: Option[ffi.CFunc[Func(I32,F32,F32,F32,F32)->Unit]] pub glUniformMatrix4fv: Option[ffi.CFunc[Func(I32,I32,U8,*F32)->Unit]] pub glGenTextures: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteTextures: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindTexture: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glActiveTexture: Option[ffi.CFunc[Func(U32)->Unit]] pub glTexParameteri: Option[ffi.CFunc[Func(U32,U32,I32)->Unit]] pub glTexImage2D: Option[ffi.CFunc[Func(U32,I32,I32,I32,I32,I32,U32,U32,Option[*ffi.CVoid])->Unit]] pub glDrawArrays: Option[ffi.CFunc[Func(U32,I32,I32)->Unit]] pub glDrawElements: Option[ffi.CFunc[Func(U32,I32,U32,USize)->Unit]] }` — Dynamically resolved OpenGL 4.6 function table covering buffers, VAOs, shaders, programs,
+- `pub struct GlApi { pub glGetError: Option[ffi.CFunc[Func()->U32]] pub glViewport: Option[ffi.CFunc[Func(I32,I32,I32,I32)->Unit]] pub glClearColor: Option[ffi.CFunc[Func(F32,F32,F32,F32)->Unit]] pub glClear: Option[ffi.CFunc[Func(U32)->Unit]] pub glEnable: Option[ffi.CFunc[Func(U32)->Unit]] pub glDisable: Option[ffi.CFunc[Func(U32)->Unit]] pub glBlendFunc: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glGetString: Option[ffi.CFunc[Func(U32)->Option[*U8]]] pub glGenBuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteBuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindBuffer: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glBufferData: Option[ffi.CFunc[Func(U32,ISize,Option[*ffi.CVoid],U32)->Unit]] pub glGenVertexArrays: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteVertexArrays: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindVertexArray: Option[ffi.CFunc[Func(U32)->Unit]] pub glEnableVertexAttribArray: Option[ffi.CFunc[Func(U32)->Unit]] pub glVertexAttribPointer: Option[ffi.CFunc[Func(U32,I32,U32,U8,I32,USize)->Unit]] pub glCreateShader: Option[ffi.CFunc[Func(U32)->U32]] pub glShaderSource: Option[ffi.CFunc[Func(U32,I32,*USize,Option[*I32])->Unit]] pub glCompileShader: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetShaderiv: Option[ffi.CFunc[Func(U32,U32,*I32)->Unit]] pub glDeleteShader: Option[ffi.CFunc[Func(U32)->Unit]] pub glCreateProgram: Option[ffi.CFunc[Func()->U32]] pub glAttachShader: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glLinkProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetProgramiv: Option[ffi.CFunc[Func(U32,U32,*I32)->Unit]] pub glUseProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glDeleteProgram: Option[ffi.CFunc[Func(U32)->Unit]] pub glGetUniformLocation: Option[ffi.CFunc[Func(U32,*U8)->I32]] pub glUniform1i: Option[ffi.CFunc[Func(I32,I32)->Unit]] pub glUniform1f: Option[ffi.CFunc[Func(I32,F32)->Unit]] pub glUniform3f: Option[ffi.CFunc[Func(I32,F32,F32,F32)->Unit]] pub glUniform4f: Option[ffi.CFunc[Func(I32,F32,F32,F32,F32)->Unit]] pub glUniformMatrix4fv: Option[ffi.CFunc[Func(I32,I32,U8,*F32)->Unit]] pub glGenTextures: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteTextures: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindTexture: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glActiveTexture: Option[ffi.CFunc[Func(U32)->Unit]] pub glTexParameteri: Option[ffi.CFunc[Func(U32,U32,I32)->Unit]] pub glTexImage2D: Option[ffi.CFunc[Func(U32,I32,I32,I32,I32,I32,U32,U32,Option[*ffi.CVoid])->Unit]] pub glDrawArrays: Option[ffi.CFunc[Func(U32,I32,I32)->Unit]] pub glDrawElements: Option[ffi.CFunc[Func(U32,I32,U32,USize)->Unit]] pub glGetShaderInfoLog: Option[ffi.CFunc[Func(U32,I32,Option[*I32],*U8)->Unit]] pub glGetProgramInfoLog: Option[ffi.CFunc[Func(U32,I32,Option[*I32],*U8)->Unit]] pub glDetachShader: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glBufferSubData: Option[ffi.CFunc[Func(U32,ISize,ISize,Option[*ffi.CVoid])->Unit]] pub glTexSubImage2D: Option[ffi.CFunc[Func(U32,I32,I32,I32,I32,I32,U32,U32,Option[*ffi.CVoid])->Unit]] pub glPixelStorei: Option[ffi.CFunc[Func(U32,I32)->Unit]] pub glGenerateMipmap: Option[ffi.CFunc[Func(U32)->Unit]] pub glGenFramebuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glDeleteFramebuffers: Option[ffi.CFunc[Func(I32,*U32)->Unit]] pub glBindFramebuffer: Option[ffi.CFunc[Func(U32,U32)->Unit]] pub glFramebufferTexture2D: Option[ffi.CFunc[Func(U32,U32,U32,U32,I32)->Unit]] pub glCheckFramebufferStatus: Option[ffi.CFunc[Func(U32)->U32]] pub glDrawBuffer: Option[ffi.CFunc[Func(U32)->Unit]] pub glReadBuffer: Option[ffi.CFunc[Func(U32)->Unit]] pub glCullFace: Option[ffi.CFunc[Func(U32)->Unit]] pub glFrontFace: Option[ffi.CFunc[Func(U32)->Unit]] pub glDepthFunc: Option[ffi.CFunc[Func(U32)->Unit]] pub glDepthMask: Option[ffi.CFunc[Func(U8)->Unit]] }` — Dynamically resolved OpenGL 4.6 function table covering buffers, VAOs, shaders, programs,
 - `pub fun GlLoader.Open() -> Result[GlLoader,GfxError]` — Opens the platform OpenGL shared library using `LIN_OPENGL_LIB` and standard platform paths.
 - `pub fun GlLoader.OpenFrom(path: String) -> Result[GlLoader,GfxError]` — Opens an OpenGL shared library from an explicit file `path`.
 - `pub fun GlLoader.FromProcAddress(callback: Option[ffi.CFunc[Func(*U8)->Option[*ffi.CVoid]]]) -> Result[GlLoader,GfxError]` — Wraps a user-supplied `getProcAddress` callback (e.g. `glfwGetProcAddress` / `SDL_GL_GetProcAddress`).
@@ -177,6 +238,62 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun GlLoader.ClearSymbolCache(self)` — Clears the loader's symbol lookup cache.
 - `pub fun GlLoader.LoadApi(self) -> Result[GlApi,GfxError]` — Resolves OpenGL 4.6 symbols into a `GlApi` table.
 - `pub fun GlLoader.Close(var self)` — Closes the underlying dynamic library handle (if opened from disk).
+- `pub struct GlMesh { /* private fields */ }` — Managed OpenGL indexed/non-indexed mesh (`VAO` + `VBO` + optional `EBO`) with idempotent `Destroy`.
+- `pub fun GlMesh.Create(api: GlApi, layout: VertexLayout, vertices: Slice[U8], indices: Slice[U32], dynamicDraw: Bool) -> Result[GlMesh,GfxError]` — Creates a VAO + VBO + optional EBO, uploads vertex/index bytes (checking overflow & layout alignment),
+- `pub fun GlMesh.CreateWithLoader(loader: GlLoader, api: GlApi, layout: VertexLayout, vertices: Slice[U8], indices: Slice[U32], dynamicDraw: Bool) -> Result[GlMesh,GfxError]` — Same as `Create`, additionally binding `loader`'s lifecycle refcount to defer `dlclose`.
+- `pub fun GlMesh.Vao(self) -> U32`
+- `pub fun GlMesh.Vbo(self) -> U32`
+- `pub fun GlMesh.Ebo(self) -> U32`
+- `pub fun GlMesh.VertexCount(self) -> I32`
+- `pub fun GlMesh.IndexCount(self) -> I32`
+- `pub fun GlMesh.IsDestroyed(self) -> Bool`
+- `pub fun GlMesh.UpdateVertices(var self, offsetBytes: I64, data: Slice[U8]) -> Result[Unit,GfxError]` — Updates an existing VBO byte range (`offsetBytes + data.Len() <= capacityBytes`).
+- `pub fun GlMesh.Draw(self, mode: U32) -> Result[Unit,GfxError]` — Binds VAO and issues `glDrawElements` (when `indexCount > 0`) or `glDrawArrays`.
+- `pub fun GlMesh.Destroy(var self)`
+- `pub enum GlCullMode { None Back Front }` — Face culling mode for OpenGL rasterization.
+- `pub enum GlBlendMode { Opaque Alpha Additive }` — Color blending mode for OpenGL fragment output.
+- `pub struct GlRenderState { pub depthTest: Bool pub depthWrite: Bool pub depthFunc: U32 pub cullMode: GlCullMode pub frontFaceCcw: Bool pub blendMode: GlBlendMode }` — Declarative OpenGL 3.3 Core rasterization/depth/blend state bundle.
+- `pub fun GlRenderState.Default() -> GlRenderState`
+- `pub fun GlRenderState.Opaque3D() -> GlRenderState`
+- `pub fun GlRenderState.TransparentAlpha() -> GlRenderState`
+- `pub fun GlRenderState.UiOverlay() -> GlRenderState`
+- `pub fun GlRenderState.Apply(self, api: GlApi) -> Result[Unit,GfxError]` — Applies all state toggles on `api` and checks GL error status.
+- `pub struct GlShaderProgram { /* private fields */ }` — Managed OpenGL shader program handle (`GLuint`) with idempotent `Destroy`.
+- `pub fun GlShaderProgram.Compile(api: GlApi, vertexSrc: String, fragmentSrc: String) -> Result[GlShaderProgram,GfxError]` — Compiles vertex + fragment GLSL shaders, links a program, collects full compile/link info logs
+- `pub fun GlShaderProgram.CompileWithLoader(loader: GlLoader, api: GlApi, vertexSrc: String, fragmentSrc: String) -> Result[GlShaderProgram,GfxError]` — Same as `Compile`, additionally binding `loader`'s lifecycle refcount to defer `dlclose`.
+- `pub fun GlShaderProgram.Id(self) -> U32`
+- `pub fun GlShaderProgram.IsDestroyed(self) -> Bool`
+- `pub fun GlShaderProgram.Use(self) -> Result[Unit,GfxError]`
+- `pub fun GlShaderProgram.UniformLocation(self, name: String) -> Result[I32,GfxError]`
+- `pub fun GlShaderProgram.SetInt(self, name: String, value: I32) -> Result[Unit,GfxError]`
+- `pub fun GlShaderProgram.SetFloat(self, name: String, value: F32) -> Result[Unit,GfxError]`
+- `pub fun GlShaderProgram.SetVec3(self, name: String, x: F32, y: F32, z: F32) -> Result[Unit,GfxError]`
+- `pub fun GlShaderProgram.SetVec4(self, name: String, x: F32, y: F32, z: F32, w: F32) -> Result[Unit,GfxError]`
+- `pub fun GlShaderProgram.SetMat4(self, name: String, mat: Mat4) -> Result[Unit,GfxError]`
+- `pub fun GlShaderProgram.Destroy(var self)`
+- `pub struct GlTexture2D { /* private fields */ }` — Managed OpenGL 2D texture handle supporting `RGBA8888` color and `Depth` shadow-map attachments.
+- `pub fun GlTexture2D.CreateRgba(api: GlApi, width: I32, height: I32, pixels: Slice[U8], linearFilter: Bool, repeatWrap: Bool) -> Result[GlTexture2D,GfxError]` — Creates an `RGBA8888` texture (`GL_RGBA8` / `GL_RGBA` / `GL_UNSIGNED_BYTE`, `GL_UNPACK_ALIGNMENT = 1`).
+- `pub fun GlTexture2D.CreateDepth(api: GlApi, width: I32, height: I32, linearFilter: Bool) -> Result[GlTexture2D,GfxError]` — Creates a depth texture (`GL_DEPTH_COMPONENT24` / `GL_DEPTH_COMPONENT` / `GL_FLOAT`) suitable for shadow maps.
+- `pub fun GlTexture2D.CreateRgbaWithLoader(loader: GlLoader, api: GlApi, width: I32, height: I32, pixels: Slice[U8], linearFilter: Bool, repeatWrap: Bool) -> Result[GlTexture2D,GfxError]` — Same as `CreateRgba` with `GlLoader` refcount protection.
+- `pub fun GlTexture2D.CreateDepthWithLoader(loader: GlLoader, api: GlApi, width: I32, height: I32, linearFilter: Bool) -> Result[GlTexture2D,GfxError]` — Same as `CreateDepth` with `GlLoader` refcount protection.
+- `pub fun GlTexture2D.Id(self) -> U32`
+- `pub fun GlTexture2D.Width(self) -> I32`
+- `pub fun GlTexture2D.Height(self) -> I32`
+- `pub fun GlTexture2D.IsDepth(self) -> Bool`
+- `pub fun GlTexture2D.IsDestroyed(self) -> Bool`
+- `pub fun GlTexture2D.UpdateSubRgba(var self, x: I32, y: I32, width: I32, height: I32, pixels: Slice[U8]) -> Result[Unit,GfxError]` — Updates a sub-rectangle of an `RGBA8888` texture (`x, y, width, height` bounds-checked before GL call).
+- `pub fun GlTexture2D.Bind(self, unit: U32) -> Result[Unit,GfxError]` — Activates texture slot `unit` (`0..31`) and binds `GL_TEXTURE_2D`.
+- `pub fun GlTexture2D.Destroy(var self)`
+- `pub struct GlFramebuffer { /* private fields */ }` — Managed OpenGL framebuffer object (`FBO`) for offscreen color rendering and depth-only shadow maps.
+- `pub fun GlFramebuffer.Create(api: GlApi, color: Option[GlTexture2D], depth: Option[GlTexture2D]) -> Result[GlFramebuffer,GfxError]` — Creates an FBO attaching optional `color` (`RGBA8888`) and/or `depth` (`Depth`) textures.
+- `pub fun GlFramebuffer.CreateWithLoader(loader: GlLoader, api: GlApi, color: Option[GlTexture2D], depth: Option[GlTexture2D]) -> Result[GlFramebuffer,GfxError]` — Same as `Create`, additionally binding `loader`'s lifecycle refcount to defer `dlclose`.
+- `pub fun GlFramebuffer.Id(self) -> U32`
+- `pub fun GlFramebuffer.Width(self) -> I32`
+- `pub fun GlFramebuffer.Height(self) -> I32`
+- `pub fun GlFramebuffer.IsDestroyed(self) -> Bool`
+- `pub fun GlFramebuffer.Bind(self) -> Result[Unit,GfxError]`
+- `pub fun GlFramebuffer.Unbind(self) -> Result[Unit,GfxError]`
+- `pub fun GlFramebuffer.Destroy(var self)`
 - `pub struct GfxCachedSymbol { pub found: Bool pub ptr: Option[*ffi.CVoid] }` — Cached result of a dynamic symbol lookup (including negative caching of missing symbols).
 - `pub struct GfxSymbolCache { /* private fields */ }` — Shared symbol lookup cache used by `GlLoader`, `VkEntry`, and `VkInstance` to avoid repeated dynamic symbol/callback lookups.
 - `pub fun GfxSymbolCache.New() -> GfxSymbolCache` — Creates an empty symbol cache.

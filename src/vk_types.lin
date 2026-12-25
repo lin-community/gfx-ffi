@@ -124,7 +124,13 @@ pub struct VkApplicationInfo {
 
 def VkApplicationInfo {
 	/// Creates a reusable `VkApplicationInfo` with explicit application/engine name pointers.
-	pub fun New(appName: ?*U8, engineName: ?*U8, appVersion: U32, engineVersion: U32, apiVersion: U32) -> VkApplicationInfo {
+	pub fun New(
+		appName: ?*U8,
+		engineName: ?*U8,
+		appVersion: U32,
+		engineVersion: U32,
+		apiVersion: U32
+	) -> VkApplicationInfo {
 		VkApplicationInfo{
 			sType: VK_STRUCTURE_TYPE_APPLICATION_INFO
 			pNext: .None
@@ -211,7 +217,12 @@ pub struct VkSubmitInfo {
 
 def VkSubmitInfo {
 	/// Creates a submit descriptor with one command buffer and signal semaphore pointer.
-	pub fun New(commandBuffers: ?*ffi.CVoid, commandBufferCount: U32, signalSemaphores: ?*U64, signalCount: U32) -> VkSubmitInfo {
+	pub fun New(
+		commandBuffers: ?*ffi.CVoid,
+		commandBufferCount: U32,
+		signalSemaphores: ?*U64,
+		signalCount: U32
+	) -> VkSubmitInfo {
 		VkSubmitInfo{
 			sType: VK_STRUCTURE_TYPE_SUBMIT_INFO
 			pNext: .None

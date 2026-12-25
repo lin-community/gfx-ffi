@@ -1,0 +1,458 @@
+//! Managed OpenGL 3.3 Core 2D textures (`RGBA8888` / `Depth`) and framebuffer objects (`FBO`).
+
+import core.ffi
+
+// --- 4. 2D Texture (RGBA8888 / Depth) ---
+
+struct GlTextureState {
+	id: U32
+	width: I32
+	height: I32
+	isDepth: Bool
+	internalFormat: I32
+	format: U32
+	pixelType: U32
+	destroyed: Bool
+	api: GlApi
+	lifecycle: ?^GlLoaderLifecycle
+}
+
+/// Managed OpenGL 2D texture handle supporting `RGBA8888` color and `Depth` shadow-map attachments.
+pub struct GlTexture2D {
+	state: ^GlTextureState
+}
+
+fun CreateRgbaTextureInternal(
+	api: GlApi,
+	width: I32,
+	height: I32,
+	pixels: Slice[U8],
+	linearFilter: Bool,
+	repeatWrap: Bool,
+	lifecycle: ?^GlLoaderLifecycle
+) -> GlTexture2D ! GfxError {
+	try ValidateTextureDim(width, height)
+	let expectedBytes = width as I64 * height as I64 * 4
+	if pixels.Len() > 0 && pixels.Len() != expectedBytes {
+		return .Err(GfxError.InvalidArgument("RGBA8888 pixel buffer length must be empty or equal width * height * 4"))
+	}
+	let id = try api.GenTexture()
+	if id == 0u32 {
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, "glGenTextures returned 0"))
+	}
+	var committed = false
+	defer {
+		if !committed {
+			_ = api.DeleteTexture(id)
+		}
+	}
+	let filter = if linearFilter { GL_LINEAR } else { GL_NEAREST }
+	let wrap = if repeatWrap {
+		GL_REPEAT
+	} else {
+		GL_CLAMP_TO_EDGE
+	}
+	try api.BindTexture(GL_TEXTURE_2D, id)
+	try api.PixelStorei(GL_UNPACK_ALIGNMENT, 1 as I32)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap)
+	if pixels.Len() > 0 {
+		fixed (pixels) {
+			// SAFETY: `pixels` is pinned by `fixed` and `pixels.Len() == width * height * 4`.
+			let ptr = unsafe { pixels.AsPtr() as *ffi.CVoid }
+			try api.TexImage2D(
+				GL_TEXTURE_2D,
+				0 as I32,
+				GL_RGBA8 as I32,
+				width,
+				height,
+				0 as I32,
+				GL_RGBA,
+				GL_UNSIGNED_BYTE,
+				.Some(ptr)
+			)
+		}
+	} else {
+		try api.TexImage2D(
+			GL_TEXTURE_2D,
+			0 as I32,
+			GL_RGBA8 as I32,
+			width,
+			height,
+			0 as I32,
+			GL_RGBA,
+			GL_UNSIGNED_BYTE,
+			.None
+		)
+	}
+	try api.CheckError("GlTexture2D.CreateRgba")
+	committed = true
+	AcquireGlLoaderObject(lifecycle)
+	.Ok(GlTexture2D{
+		state: box GlTextureState{
+			id: id
+			width: width
+			height: height
+			isDepth: false
+			internalFormat: GL_RGBA8 as I32
+			format: GL_RGBA
+			pixelType: GL_UNSIGNED_BYTE
+			destroyed: false
+			api: api
+			lifecycle: lifecycle
+		}
+	})
+}
+
+fun CreateDepthTextureInternal(
+	api: GlApi,
+	width: I32,
+	height: I32,
+	linearFilter: Bool,
+	lifecycle: ?^GlLoaderLifecycle
+) -> GlTexture2D ! GfxError {
+	try ValidateTextureDim(width, height)
+	let id = try api.GenTexture()
+	if id == 0u32 {
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, "glGenTextures returned 0"))
+	}
+	var committed = false
+	defer {
+		if !committed {
+			_ = api.DeleteTexture(id)
+		}
+	}
+	let filter = if linearFilter { GL_LINEAR } else { GL_NEAREST }
+	try api.BindTexture(GL_TEXTURE_2D, id)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+	try api.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+	try api.TexImage2D(
+		GL_TEXTURE_2D,
+		0 as I32,
+		GL_DEPTH_COMPONENT24 as I32,
+		width,
+		height,
+		0 as I32,
+		GL_DEPTH_COMPONENT,
+		GL_FLOAT,
+		.None
+	)
+	try api.CheckError("GlTexture2D.CreateDepth")
+	committed = true
+	AcquireGlLoaderObject(lifecycle)
+	.Ok(GlTexture2D{
+		state: box GlTextureState{
+			id: id
+			width: width
+			height: height
+			isDepth: true
+			internalFormat: GL_DEPTH_COMPONENT24 as I32
+			format: GL_DEPTH_COMPONENT
+			pixelType: GL_FLOAT
+			destroyed: false
+			api: api
+			lifecycle: lifecycle
+		}
+	})
+}
+
+def GlTexture2D {
+	/// Creates an `RGBA8888` texture (`GL_RGBA8` / `GL_RGBA` / `GL_UNSIGNED_BYTE`, `GL_UNPACK_ALIGNMENT = 1`).
+	/// When `pixels` is empty, allocates uninitialized storage of `width x height`.
+	pub fun CreateRgba(
+		api: GlApi,
+		width: I32,
+		height: I32,
+		pixels: Slice[U8],
+		linearFilter: Bool,
+		repeatWrap: Bool
+	) -> GlTexture2D ! GfxError {
+		CreateRgbaTextureInternal(api, width, height, pixels, linearFilter, repeatWrap, .None)
+	}
+
+	/// Creates a depth texture (`GL_DEPTH_COMPONENT24` / `GL_DEPTH_COMPONENT` / `GL_FLOAT`) suitable for shadow maps.
+	/// Configures `GL_CLAMP_TO_EDGE` and `GL_NEAREST`/`GL_LINEAR` filtering.
+	pub fun CreateDepth(api: GlApi, width: I32, height: I32, linearFilter: Bool) -> GlTexture2D ! GfxError {
+		CreateDepthTextureInternal(api, width, height, linearFilter, .None)
+	}
+
+	/// Same as `CreateRgba` with `GlLoader` refcount protection.
+	pub fun CreateRgbaWithLoader(
+		loader: GlLoader,
+		api: GlApi,
+		width: I32,
+		height: I32,
+		pixels: Slice[U8],
+		linearFilter: Bool,
+		repeatWrap: Bool
+	) -> GlTexture2D ! GfxError {
+		let lc = try RequireOpenGlLoader(loader)
+		CreateRgbaTextureInternal(api, width, height, pixels, linearFilter, repeatWrap, .Some(lc))
+	}
+
+	/// Same as `CreateDepth` with `GlLoader` refcount protection.
+	pub fun CreateDepthWithLoader(
+		loader: GlLoader,
+		api: GlApi,
+		width: I32,
+		height: I32,
+		linearFilter: Bool
+	) -> GlTexture2D ! GfxError {
+		let lc = try RequireOpenGlLoader(loader)
+		CreateDepthTextureInternal(api, width, height, linearFilter, .Some(lc))
+	}
+
+	pub fun Id(self) -> U32 {
+		self.state.id
+	}
+
+	pub fun Width(self) -> I32 {
+		self.state.width
+	}
+
+	pub fun Height(self) -> I32 {
+		self.state.height
+	}
+
+	pub fun IsDepth(self) -> Bool {
+		self.state.isDepth
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	/// Updates a sub-rectangle of an `RGBA8888` texture (`x, y, width, height` bounds-checked before GL call).
+	pub fun UpdateSubRgba(var self, x: I32, y: I32, width: I32, height: I32, pixels: Slice[U8]) -> Unit ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlTexture2D has been destroyed"))
+		}
+		if self.state.isDepth {
+			return .Err(GfxError.InvalidArgument("UpdateSubRgba is only valid for RGBA8888 textures"))
+		}
+		if x < 0 as I32 || y < 0 as I32 || width <= 0 as I32 || height <= 0 as I32 ||
+				x > self.state.width - width || y > self.state.height - height {
+			return .Err(GfxError.InvalidArgument("UpdateSubRgba rectangle exceeds texture bounds"))
+		}
+		let expectedBytes = width as I64 * height as I64 * 4
+		if pixels.Len() != expectedBytes {
+			return .Err(GfxError.InvalidArgument("UpdateSubRgba pixel buffer length must equal width * height * 4"))
+		}
+		try self.state.api.BindTexture(GL_TEXTURE_2D, self.state.id)
+		try self.state.api.PixelStorei(GL_UNPACK_ALIGNMENT, 1 as I32)
+		fixed (pixels) {
+			// SAFETY: `pixels` is pinned by `fixed` and `pixels.Len() == width * height * 4` within texture bounds.
+			let ptr = unsafe { pixels.AsPtr() as *ffi.CVoid }
+			try self.state.api.TexSubImage2D(
+				GL_TEXTURE_2D,
+				0 as I32,
+				x,
+				y,
+				width,
+				height,
+				GL_RGBA,
+				GL_UNSIGNED_BYTE,
+				.Some(ptr)
+			)
+		}
+		self.state.api.CheckError("GlTexture2D.UpdateSubRgba")
+	}
+
+	/// Activates texture slot `unit` (`0..31`) and binds `GL_TEXTURE_2D`.
+	pub fun Bind(self, unit: U32) -> Unit ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlTexture2D has been destroyed"))
+		}
+		if unit >= GL_MAX_TEXTURE_UNITS {
+			return .Err(GfxError.InvalidArgument("texture unit must be in [0, 31]"))
+		}
+		try self.state.api.ActiveTexture(GL_TEXTURE0 + unit)
+		self.state.api.BindTexture(GL_TEXTURE_2D, self.state.id)
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let id = self.state.id
+		self.state.id = 0u32
+		if id != 0u32 && ShouldIssueGlDelete(self.state.lifecycle) {
+			_ = self.state.api.DeleteTexture(id)
+		}
+		ReleaseGlLoaderObject(self.state.lifecycle)
+	}
+}
+
+// --- 5. Framebuffer (Offscreen & Shadow Map) ---
+
+struct GlFboState {
+	id: U32
+	width: I32
+	height: I32
+	colorTexId: U32
+	depthTexId: U32
+	destroyed: Bool
+	api: GlApi
+	lifecycle: ?^GlLoaderLifecycle
+}
+
+/// Managed OpenGL framebuffer object (`FBO`) for offscreen color rendering and depth-only shadow maps.
+pub struct GlFramebuffer {
+	state: ^GlFboState
+}
+
+fun CreateFramebufferInternal(
+	api: GlApi,
+	color: ?GlTexture2D,
+	depth: ?GlTexture2D,
+	lifecycle: ?^GlLoaderLifecycle
+) -> GlFramebuffer ! GfxError {
+	var hasColor = false
+	var hasDepth = false
+	var width: I32 = 0 as I32
+	var height: I32 = 0 as I32
+	var colorId: U32 = 0u32
+	var depthId: U32 = 0u32
+
+	if let .Some(ct) = color {
+		if ct.IsDestroyed() {
+			return .Err(GfxError.InvalidArgument("color texture attachment has been destroyed"))
+		}
+		if ct.IsDepth() {
+			return .Err(GfxError.InvalidArgument("color attachment must be an RGBA8888 texture"))
+		}
+		hasColor = true
+		width = ct.Width()
+		height = ct.Height()
+		colorId = ct.Id()
+	}
+	if let .Some(dt) = depth {
+		if dt.IsDestroyed() {
+			return .Err(GfxError.InvalidArgument("depth texture attachment has been destroyed"))
+		}
+		if !dt.IsDepth() {
+			return .Err(GfxError.InvalidArgument("depth attachment must be a depth texture"))
+		}
+		if hasColor && (dt.Width() != width || dt.Height() != height) {
+			return .Err(GfxError.InvalidArgument("color and depth attachments must have identical dimensions"))
+		}
+		hasDepth = true
+		width = dt.Width()
+		height = dt.Height()
+		depthId = dt.Id()
+	}
+	if !hasColor && !hasDepth {
+		return .Err(GfxError.InvalidArgument("framebuffer requires at least a color or depth attachment"))
+	}
+
+	let fbo = try api.GenFramebuffer()
+	if fbo == 0u32 {
+		return .Err(GfxError.GlError(GL_INVALID_OPERATION, "glGenFramebuffers returned 0"))
+	}
+	var committed = false
+	defer {
+		if !committed {
+			_ = api.BindFramebuffer(GL_FRAMEBUFFER, 0u32)
+			_ = api.DeleteFramebuffer(fbo)
+		}
+	}
+
+	try api.BindFramebuffer(GL_FRAMEBUFFER, fbo)
+	if hasColor {
+		try api.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorId, 0 as I32)
+	} else {
+		try api.DrawBuffer(GL_NONE)
+		try api.ReadBuffer(GL_NONE)
+	}
+	if hasDepth {
+		try api.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthId, 0 as I32)
+	}
+	let status = try api.CheckFramebufferStatus(GL_FRAMEBUFFER)
+	if status != GL_FRAMEBUFFER_COMPLETE {
+		return .Err(GfxError.GlError(status, "framebuffer incomplete: " + GlFramebufferStatusToString(status)))
+	}
+	try api.CheckError("GlFramebuffer.Create")
+	committed = true
+	AcquireGlLoaderObject(lifecycle)
+	.Ok(GlFramebuffer{
+		state: box GlFboState{
+			id: fbo
+			width: width
+			height: height
+			colorTexId: colorId
+			depthTexId: depthId
+			destroyed: false
+			api: api
+			lifecycle: lifecycle
+		}
+	})
+}
+
+def GlFramebuffer {
+	/// Creates an FBO attaching optional `color` (`RGBA8888`) and/or `depth` (`Depth`) textures.
+	/// For depth-only shadow maps (`color == .None`), invokes `glDrawBuffer(GL_NONE)` and `glReadBuffer(GL_NONE)`.
+	/// Validates `glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE`; deletes FBO on error.
+	/// Does NOT take ownership of attached `GlTexture2D` handles (caller destroys textures separately).
+	pub fun Create(api: GlApi, color: ?GlTexture2D, depth: ?GlTexture2D) -> GlFramebuffer ! GfxError {
+		CreateFramebufferInternal(api, color, depth, .None)
+	}
+
+	/// Same as `Create`, additionally binding `loader`'s lifecycle refcount to defer `dlclose`.
+	pub fun CreateWithLoader(
+		loader: GlLoader,
+		api: GlApi,
+		color: ?GlTexture2D,
+		depth: ?GlTexture2D
+	) -> GlFramebuffer ! GfxError {
+		let lc = try RequireOpenGlLoader(loader)
+		CreateFramebufferInternal(api, color, depth, .Some(lc))
+	}
+
+	pub fun Id(self) -> U32 {
+		self.state.id
+	}
+
+	pub fun Width(self) -> I32 {
+		self.state.width
+	}
+
+	pub fun Height(self) -> I32 {
+		self.state.height
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Bind(self) -> Unit ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlFramebuffer has been destroyed"))
+		}
+		self.state.api.BindFramebuffer(GL_FRAMEBUFFER, self.state.id)
+	}
+
+	pub fun Unbind(self) -> Unit ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("GlFramebuffer has been destroyed"))
+		}
+		self.state.api.BindFramebuffer(GL_FRAMEBUFFER, 0u32)
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let id = self.state.id
+		self.state.id = 0u32
+		if id != 0u32 && ShouldIssueGlDelete(self.state.lifecycle) {
+			_ = self.state.api.DeleteFramebuffer(id)
+		}
+		ReleaseGlLoaderObject(self.state.lifecycle)
+	}
+}

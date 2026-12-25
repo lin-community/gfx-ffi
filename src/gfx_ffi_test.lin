@@ -10,7 +10,9 @@ fun NearEq(a: F64, b: F64, eps: F64) -> Bool {
 
 fun ListHasStr(list: List[String], target: String) -> Bool {
 	for item in list {
-		if item == target { return true }
+		if item == target {
+			return true
+		}
 	}
 	false
 }
@@ -19,7 +21,9 @@ fun CStrEquals(cstr: *U8, target: String) -> Bool {
 	var i = 0
 	for i < target.Len() {
 		// SAFETY: test helper reads NUL-terminated static symbol string passed by gfx-ffi lookup.
-		if unsafe { cstr[i] } != target.ByteAt(i) { return false }
+		if unsafe { cstr[i] } != target.ByteAt(i) {
+			return false
+		}
 		i += 1
 	}
 	// SAFETY: test helper checks trailing NUL terminator at `target.Len()` when prefix bytes matched.
@@ -29,10 +33,12 @@ fun CStrEquals(cstr: *U8, target: String) -> Bool {
 }
 
 fun StubVkGetInstanceProcAddr(instance: ?*ffi.CVoid, name: *U8) -> ?*ffi.CVoid {
-	if CStrEquals(name, "vkDestroyInstance") { return .None }
+	if CStrEquals(name, "vkDestroyInstance") {
+		return .None
+	}
 	let base = match instance {
 		.None => 0x1000 as USize
-		.Some(p) => p as USize & 0xFFFFusize | 0x1000usize
+		.Some(p) => ((p as USize) & 0xFFFFusize) | 0x1000usize
 	}
 	.Some((base + 0x10usize) as *ffi.CVoid)
 }
@@ -45,8 +51,7 @@ fun StubNonNullGlProc(_name: *U8) -> ?*ffi.CVoid {
 	.Some(0x9000usize as *ffi.CVoid)
 }
 
-fun StubGlShaderSource(_shader: U32, _count: I32, _strings: *USize, _lengths: ?*I32) {
-}
+fun StubGlShaderSource(_shader: U32, _count: I32, _strings: *USize, _lengths: ?*I32) {}
 
 fun StubGlGetUniformLocation(_program: U32, _name: *U8) -> I32 {
 	-1 as I32
@@ -163,10 +168,11 @@ fun TestVulkanReprCStructLayoutsAndFlags(t: ^testing.Test) {
 	t.Assert(inst.sType == VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO)
 	t.Assert(inst.flags == 1u32)
 
-	let usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
-	t.Assert(usage & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT != 0u32)
-	t.Assert(usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT != 0u32)
-	t.Assert(usage & VK_BUFFER_USAGE_INDEX_BUFFER_BIT == 0u32)
+	let usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+		VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+	t.Assert((usage & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) != 0u32)
+	t.Assert((usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT) != 0u32)
+	t.Assert((usage & VK_BUFFER_USAGE_INDEX_BUFFER_BIT) == 0u32)
 
 	let buf = VkBufferCreateInfo{ size: 4096u64; usage: usage; sharingMode: VK_SHARING_MODE_EXCLUSIVE }
 	t.Assert(buf.sType == VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO)
@@ -175,8 +181,8 @@ fun TestVulkanReprCStructLayoutsAndFlags(t: ^testing.Test) {
 
 	let stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
 	t.Assert(stages == 0x11u32)
-	t.Assert(VK_SHADER_STAGE_ALL_GRAPHICS & VK_SHADER_STAGE_VERTEX_BIT != 0u32)
-	t.Assert(VK_SHADER_STAGE_ALL_GRAPHICS & VK_SHADER_STAGE_COMPUTE_BIT == 0u32)
+	t.Assert((VK_SHADER_STAGE_ALL_GRAPHICS & VK_SHADER_STAGE_VERTEX_BIT) != 0u32)
+	t.Assert((VK_SHADER_STAGE_ALL_GRAPHICS & VK_SHADER_STAGE_COMPUTE_BIT) == 0u32)
 
 	let vp = VkViewport{
 		x: 0.0 as F32
@@ -651,7 +657,13 @@ fun TestVulkanStructInitHelpersAndCacheDefaults(t: ^testing.Test) {
 	let clr = VkClearColorValue.New(0.25 as F32, 0.5 as F32, 0.75 as F32, 1.0 as F32)
 	t.Assert(NearEq(clr.g as F64, 0.5, 1e-5))
 
-	let app = VkApplicationInfo.New(.None, .None, VK_MAKE_API_VERSION(0u32, 1u32, 0u32, 0u32), VK_MAKE_API_VERSION(0u32, 2u32, 3u32, 0u32), VK_API_VERSION_1_3)
+	let app = VkApplicationInfo.New(
+		.None,
+		.None,
+		VK_MAKE_API_VERSION(0u32, 1u32, 0u32, 0u32),
+		VK_MAKE_API_VERSION(0u32, 2u32, 3u32, 0u32),
+		VK_API_VERSION_1_3
+	)
 	t.Assert(app.sType == VK_STRUCTURE_TYPE_APPLICATION_INFO)
 	t.Assert(app.apiVersion == VK_API_VERSION_1_3)
 	t.Assert(app.applicationVersion == VK_API_VERSION_1_0)

@@ -84,7 +84,11 @@ fun MaybeUnloadVkEntry(lifecycle: ^VkEntryLifecycle) {
 	}
 }
 
-fun LookupVkProc(getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid], instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
+fun LookupVkProc(
+	getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid],
+	instance: ?*ffi.CVoid,
+	name: String
+) -> ?*ffi.CVoid {
 	// SAFETY: sffi.ToCString allocates a NUL-terminated copy of `name` and returns .None on interior NUL.
 	let cname = match unsafe sffi.ToCString(name) {
 		.Some(p) => p
@@ -184,7 +188,8 @@ fun OpenVkEntryFromCandidates(candidates: List[String]) -> VkEntry ! GfxError {
 	if let .Some(err) = symErr {
 		return .Err(err)
 	}
-	.Err(GfxError.LibraryNotFound("unable to load Vulkan shared library (tried: " + triedSb.Build() + "); set LIN_VULKAN_LIB or install the Vulkan loader / MoltenVK"))
+	.Err(GfxError.LibraryNotFound("unable to load Vulkan shared library (tried: " + triedSb.Build() +
+		"); set LIN_VULKAN_LIB or install the Vulkan loader / MoltenVK"))
 }
 
 def VkEntry {
@@ -248,7 +253,9 @@ def VkEntry {
 	/// Looks up a Vulkan global or instance-level command via `vkGetInstanceProcAddr`,
 	/// caching results per scope and per instance handle.
 	pub fun GetInstanceProcAddr(self, instance: ?*ffi.CVoid, name: String) -> ?*ffi.CVoid {
-		if self.lifecycle.entryClosed { return .None }
+		if self.lifecycle.entryClosed {
+			return .None
+		}
 		let cacheKey = VulkanProcCacheKey(instance, name)
 		match self.cache.Lookup(cacheKey) {
 			.Some(entry) => return entry.ptr
@@ -356,7 +363,9 @@ def VkEntry {
 
 	/// Calls `vkDestroyInstance` directly on a raw `VkInstance` pointer.
 	pub fun DestroyInstance(self, instance: *ffi.CVoid) {
-		if self.lifecycle.entryClosed { return }
+		if self.lifecycle.entryClosed {
+			return
+		}
 		var fnOpt: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit] = self.destroyInstance
 		match self.GetInstanceProcAddr(.Some(instance), "vkDestroyInstance") {
 			.Some(p) => {
@@ -397,7 +406,9 @@ def VkEntry {
 	/// live `VkInstance` handles remain; each instance can still call `Destroy` safely, and the
 	/// last one triggers the actual `dynload.Close`. Repeated `Close` calls are no-ops.
 	pub fun Close(var self) {
-		if self.lifecycle.entryClosed { return }
+		if self.lifecycle.entryClosed {
+			return
+		}
 		self.lifecycle.entryClosed = true
 		self.cache.Clear()
 		self.destroyInstance = .None
@@ -409,7 +420,10 @@ def VkEntry {
 	}
 }
 
-fun EnumeratePhysicalDevicesWithFn(fnPtr: ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32], instance: *ffi.CVoid) -> List[*ffi.CVoid] ! GfxError {
+fun EnumeratePhysicalDevicesWithFn(
+	fnPtr: ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32],
+	instance: *ffi.CVoid
+) -> List[*ffi.CVoid] ! GfxError {
 	var count: U32 = 0u32
 	// SAFETY: `fnPtr` matches `vkEnumeratePhysicalDevices`; `&count` is a valid writable `U32` for the count query.
 	let r1 = unsafe fnPtr(instance, &count, .None)
@@ -417,7 +431,9 @@ fun EnumeratePhysicalDevicesWithFn(fnPtr: ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVo
 		return .Err(GfxError.VulkanError(r1, "vkEnumeratePhysicalDevices(count) failed: " + VkResultToString(r1)))
 	}
 	let out: List[*ffi.CVoid] = []
-	if count == 0u32 { return .Ok(out) }
+	if count == 0u32 {
+		return .Ok(out)
+	}
 
 	// SAFETY: `count > 0` fits in `I64`; TryAllocUninit returns properly aligned storage for `count` `USize` handles.
 	let rawBuf = match unsafe alloc.TryAllocUninit[USize](count as I64) {
@@ -487,7 +503,9 @@ def VkInstance {
 	/// call is skipped as a safe no-op. After `Destroy`, `Handle` returns `.None` and
 	/// `EnumeratePhysicalDevices` returns `GfxError.InvalidArgument`.
 	pub fun Destroy(var self) {
-		if self.state.destroyed { return }
+		if self.state.destroyed {
+			return
+		}
 		let instOpt = self.state.handle
 		if let .Some(inst) = instOpt {
 			if !self.lifecycle.unloaded {

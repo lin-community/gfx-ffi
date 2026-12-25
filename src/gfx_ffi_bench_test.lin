@@ -2,7 +2,32 @@
 
 @file:When(BuildTarget.IS_TEST)
 
+import core.ffi
 import std.testing
+
+fun BenchNoOpGetError() -> U32 {
+	GL_NO_ERROR
+}
+
+fun BenchNoOpEnable(_cap: U32) {}
+
+fun BenchNoOpDisable(_cap: U32) {}
+
+fun BenchNoOpBlendFunc(_s: U32, _d: U32) {}
+
+fun BenchNoOpCullFace(_m: U32) {}
+
+fun BenchNoOpFrontFace(_m: U32) {}
+
+fun BenchNoOpDepthFunc(_f: U32) {}
+
+fun BenchNoOpDepthMask(_w: U8) {}
+
+fun BenchNoOpGetUniformLocation(_prog: U32, _name: *U8) -> I32 {
+	3 as I32
+}
+
+fun BenchNoOpUniformMatrix4fv(_loc: I32, _count: I32, _tr: U8, _vals: *F32) {}
 
 @Bench
 fun BenchMat4Mul(b: ^testing.Bench) {
@@ -17,7 +42,11 @@ fun BenchMat4Mul(b: ^testing.Bench) {
 @Bench
 fun BenchVertexLayoutBuild(b: ^testing.Bench) {
 	b.Iter(() => {
-		let layout = VertexLayout.New().Push(0u32, "aPos", .Vec3).Push(1u32, "aNormal", .Vec3).Push(2u32, "aUv", .Vec2).Push(3u32, "aColor", .UByte4Norm)
+		let layout = VertexLayout.New().Push(0u32, "aPos", .Vec3).Push(1u32, "aNormal", .Vec3).Push(2u32, "aUv", .Vec2).Push(
+			3u32,
+			"aColor",
+			.UByte4Norm
+		)
 		b.Keep(layout.Stride())
 	})
 }
@@ -28,5 +57,56 @@ fun BenchVkApiVersionFormat(b: ^testing.Bench) {
 	b.Iter(() => {
 		let s = VkFormatApiVersion(ver)
 		b.Keep(s.Len())
+	})
+}
+
+@Bench
+fun BenchGlRenderStateApplyMock(b: ^testing.Bench) {
+	var api = GlApi.Empty()
+	api.glGetError = .Some(ffi.CFunc.Of(BenchNoOpGetError))
+	api.glEnable = .Some(ffi.CFunc.Of(BenchNoOpEnable))
+	api.glDisable = .Some(ffi.CFunc.Of(BenchNoOpDisable))
+	api.glBlendFunc = .Some(ffi.CFunc.Of(BenchNoOpBlendFunc))
+	api.glCullFace = .Some(ffi.CFunc.Of(BenchNoOpCullFace))
+	api.glFrontFace = .Some(ffi.CFunc.Of(BenchNoOpFrontFace))
+	api.glDepthFunc = .Some(ffi.CFunc.Of(BenchNoOpDepthFunc))
+	api.glDepthMask = .Some(ffi.CFunc.Of(BenchNoOpDepthMask))
+	let opaque = GlRenderState.Opaque3D()
+	let alpha = GlRenderState.TransparentAlpha()
+	let toggle = box false
+	b.Iter(() => {
+		let st = if *toggle { alpha } else { opaque }
+		*toggle = !(*toggle)
+		let ok = match st.Apply(api) {
+			.Ok(_) => 1
+			.Err(_) => 0
+		}
+		b.Keep(ok)
+	})
+}
+
+@Bench
+fun BenchGlShaderUniformCacheMock(b: ^testing.Bench) {
+	var api = GlApi.Empty()
+	api.glGetUniformLocation = .Some(ffi.CFunc.Of(BenchNoOpGetUniformLocation))
+	api.glUniformMatrix4fv = .Some(ffi.CFunc.Of(BenchNoOpUniformMatrix4fv))
+	let prog = GlShaderProgram{
+		state: box GlObjectState{
+			id: 1u32
+			destroyed: false
+			api: api
+			lifecycle: .None
+			uniformCache: Map.New()
+		}
+	}
+	let mat = Mat4.Translation(1.0 as F32, 2.0 as F32, -3.0 as F32)
+	// Warm uniform cache so the benchmark measures steady-state cache hit path.
+	_ = prog.SetMat4("uMvp", mat)
+	b.Iter(() => {
+		let ok = match prog.SetMat4("uMvp", mat) {
+			.Ok(_) => 1
+			.Err(_) => 0
+		}
+		b.Keep(ok)
 	})
 }

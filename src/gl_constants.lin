@@ -72,27 +72,113 @@ pub const GL_LINEAR: I32 = 0x2601 as I32
 pub const GL_REPEAT: I32 = 0x2901 as I32
 pub const GL_CLAMP_TO_EDGE: I32 = 0x812F as I32
 
-// Pipeline state & string queries
+// Pipeline state, blending, depth, culling & string queries
+pub const GL_NONE: U32 = 0x0000u32
 pub const GL_DEPTH_TEST: U32 = 0x0B71u32
 pub const GL_BLEND: U32 = 0x0BE2u32
 pub const GL_CULL_FACE: U32 = 0x0B44u32
+pub const GL_FRONT: U32 = 0x0404u32
+pub const GL_BACK: U32 = 0x0405u32
+pub const GL_FRONT_AND_BACK: U32 = 0x0408u32
+pub const GL_CW: U32 = 0x0900u32
+pub const GL_CCW: U32 = 0x0901u32
+pub const GL_NEVER: U32 = 0x0200u32
+pub const GL_LESS: U32 = 0x0201u32
+pub const GL_EQUAL: U32 = 0x0202u32
+pub const GL_LEQUAL: U32 = 0x0203u32
+pub const GL_GREATER: U32 = 0x0204u32
+pub const GL_NOTEQUAL: U32 = 0x0205u32
+pub const GL_GEQUAL: U32 = 0x0206u32
+pub const GL_ALWAYS: U32 = 0x0207u32
+pub const GL_ZERO: U32 = 0x0000u32
+pub const GL_ONE: U32 = 0x0001u32
+pub const GL_SRC_COLOR: U32 = 0x0300u32
+pub const GL_ONE_MINUS_SRC_COLOR: U32 = 0x0301u32
 pub const GL_SRC_ALPHA: U32 = 0x0302u32
 pub const GL_ONE_MINUS_SRC_ALPHA: U32 = 0x0303u32
+pub const GL_DST_ALPHA: U32 = 0x0304u32
+pub const GL_ONE_MINUS_DST_ALPHA: U32 = 0x0305u32
+pub const GL_DST_COLOR: U32 = 0x0306u32
+pub const GL_ONE_MINUS_DST_COLOR: U32 = 0x0307u32
+pub const GL_UNPACK_ALIGNMENT: U32 = 0x0CF5u32
+pub const GL_DEPTH_COMPONENT: U32 = 0x1902u32
+pub const GL_DEPTH_COMPONENT16: U32 = 0x81A5u32
+pub const GL_DEPTH_COMPONENT24: U32 = 0x81A6u32
+pub const GL_DEPTH_COMPONENT32F: U32 = 0x8CACu32
+pub const GL_CLAMP_TO_BORDER: I32 = 0x812D as I32
 pub const GL_VENDOR: U32 = 0x1F00u32
 pub const GL_RENDERER: U32 = 0x1F01u32
 pub const GL_VERSION: U32 = 0x1F02u32
 
+// Framebuffers & attachments
+pub const GL_FRAMEBUFFER: U32 = 0x8D40u32
+pub const GL_READ_FRAMEBUFFER: U32 = 0x8CA8u32
+pub const GL_DRAW_FRAMEBUFFER: U32 = 0x8CA9u32
+pub const GL_COLOR_ATTACHMENT0: U32 = 0x8CE0u32
+pub const GL_DEPTH_ATTACHMENT: U32 = 0x8D00u32
+pub const GL_FRAMEBUFFER_COMPLETE: U32 = 0x8CD5u32
+pub const GL_FRAMEBUFFER_UNDEFINED: U32 = 0x8219u32
+pub const GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT: U32 = 0x8CD6u32
+pub const GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: U32 = 0x8CD7u32
+pub const GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER: U32 = 0x8CDBu32
+pub const GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER: U32 = 0x8CDCu32
+pub const GL_FRAMEBUFFER_UNSUPPORTED: U32 = 0x8CDDu32
+pub const GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE: U32 = 0x8D56u32
+
 /// Returns the canonical OpenGL symbolic name for a `GLenum` error code.
 pub fun GlErrorToString(code: U32) -> String {
-	if code == GL_NO_ERROR { return "GL_NO_ERROR" }
-	if code == GL_INVALID_ENUM { return "GL_INVALID_ENUM" }
-	if code == GL_INVALID_VALUE { return "GL_INVALID_VALUE" }
-	if code == GL_INVALID_OPERATION { return "GL_INVALID_OPERATION" }
-	if code == GL_STACK_OVERFLOW { return "GL_STACK_OVERFLOW" }
-	if code == GL_STACK_UNDERFLOW { return "GL_STACK_UNDERFLOW" }
-	if code == GL_OUT_OF_MEMORY { return "GL_OUT_OF_MEMORY" }
+	if code == GL_NO_ERROR {
+		return "GL_NO_ERROR"
+	}
+	if code == GL_INVALID_ENUM {
+		return "GL_INVALID_ENUM"
+	}
+	if code == GL_INVALID_VALUE {
+		return "GL_INVALID_VALUE"
+	}
+	if code == GL_INVALID_OPERATION {
+		return "GL_INVALID_OPERATION"
+	}
+	if code == GL_STACK_OVERFLOW {
+		return "GL_STACK_OVERFLOW"
+	}
+	if code == GL_STACK_UNDERFLOW {
+		return "GL_STACK_UNDERFLOW"
+	}
+	if code == GL_OUT_OF_MEMORY {
+		return "GL_OUT_OF_MEMORY"
+	}
 	if code == GL_INVALID_FRAMEBUFFER_OPERATION {
 		return "GL_INVALID_FRAMEBUFFER_OPERATION"
 	}
 	"GL_ERROR(" + (code as I64).ToString() + ")"
+}
+
+/// Returns the canonical OpenGL symbolic name for a framebuffer completeness status.
+pub fun GlFramebufferStatusToString(status: U32) -> String {
+	if status == GL_FRAMEBUFFER_COMPLETE {
+		return "GL_FRAMEBUFFER_COMPLETE"
+	}
+	if status == GL_FRAMEBUFFER_UNDEFINED {
+		return "GL_FRAMEBUFFER_UNDEFINED"
+	}
+	if status == GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT {
+		return "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT"
+	}
+	if status == GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT {
+		return "GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT"
+	}
+	if status == GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER {
+		return "GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER"
+	}
+	if status == GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER {
+		return "GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER"
+	}
+	if status == GL_FRAMEBUFFER_UNSUPPORTED {
+		return "GL_FRAMEBUFFER_UNSUPPORTED"
+	}
+	if status == GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE {
+		return "GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE"
+	}
+	"GL_FRAMEBUFFER_STATUS(" + (status as I64).ToString() + ")"
 }

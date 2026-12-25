@@ -1,0 +1,741 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.ffi
+
+// --- Race-Safe No-Op Mock for Concurrent Destroy Test ---
+
+fun RaceNoOpGetError() -> U32 {
+	GL_NO_ERROR
+}
+
+fun RaceNoOpDeleteProgram(_id: U32) {}
+
+fun RaceNoOpDeleteBuffers(_n: I32, _ids: *U32) {}
+
+fun RaceNoOpDeleteVertexArrays(_n: I32, _ids: *U32) {}
+
+fun RaceNoOpDeleteTextures(_n: I32, _ids: *U32) {}
+
+fun RaceNoOpDeleteFramebuffers(_n: I32, _ids: *U32) {}
+
+fun NewRaceNoOpApi() -> GlApi {
+	var api = GlApi.Empty()
+	api.glGetError = .Some(ffi.CFunc.Of(RaceNoOpGetError))
+	api.glDeleteProgram = .Some(ffi.CFunc.Of(RaceNoOpDeleteProgram))
+	api.glDeleteBuffers = .Some(ffi.CFunc.Of(RaceNoOpDeleteBuffers))
+	api.glDeleteVertexArrays = .Some(ffi.CFunc.Of(RaceNoOpDeleteVertexArrays))
+	api.glDeleteTextures = .Some(ffi.CFunc.Of(RaceNoOpDeleteTextures))
+	api.glDeleteFramebuffers = .Some(ffi.CFunc.Of(RaceNoOpDeleteFramebuffers))
+	api
+}
+
+// --- Single-Threaded Deterministic Mock GL Dispatch Table ---
+
+// SAFETY: single-threaded unit test mock state reset at the start of each @Test.
+unsafe var gMockNextId: U32 = 1u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockError: U32 = GL_NO_ERROR
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockVsCompileOk: I32 = 1 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockFsCompileOk: I32 = 1 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockLinkOk: I32 = 1 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockLastVsId: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockLastFsId: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockReportedInfoLogLen: I32 = 0 as I32
+// SAFETY: single-threaded unit test mock state (1=shaderErr, 2=linkErr, 0=empty).
+unsafe var gMockInfoLogKind: I32 = 0 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockFboStatus: U32 = GL_FRAMEBUFFER_COMPLETE
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockCreateZero: Bool = false
+
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockGenShader: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDelShader: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDetachShader: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockGenProgram: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDelProgram: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockGenBuffer: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDelBuffer: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockGenVao: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDelVao: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockGenTex: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDelTex: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockGenFbo: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDelFbo: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockUniformLookupCalls: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockUniformCalls: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDrawArraysCalls: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockDrawElementsCalls: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockBufferSubCalls: I64 = 0
+// SAFETY: single-threaded unit test mock counters.
+unsafe var gMockTexSubCalls: I64 = 0
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockLastDrawCount: I32 = 0 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockDrawBufferVal: U32 = GL_BACK
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockReadBufferVal: U32 = GL_BACK
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockDepthTest: Bool = false
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockCullEnabled: Bool = false
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockBlendEnabled: Bool = false
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockDepthMask: U8 = 0u8
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockDepthFunc: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockCullFace: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockFrontFace: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockBlendSrc: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockBlendDst: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockActiveTex: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockBoundTex: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockUnpackAlign: I32 = 0 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockTexInternalFmt: I32 = 0 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockTexFmt: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockTexType: U32 = 0u32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockLastMat12: F32 = 0.0 as F32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockLastAttribStride: I32 = 0 as I32
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockLastAttribOffset: USize = 0usize
+// SAFETY: single-threaded unit test mock state.
+unsafe var gMockBoundFbo: U32 = 0u32
+
+fun ResetMockGl() {
+	// SAFETY: single-threaded test helper resetting mock globals.
+	unsafe {
+		gMockNextId = 1u32
+		gMockError = GL_NO_ERROR
+		gMockVsCompileOk = 1 as I32
+		gMockFsCompileOk = 1 as I32
+		gMockLinkOk = 1 as I32
+		gMockLastVsId = 0u32
+		gMockLastFsId = 0u32
+		gMockReportedInfoLogLen = 0 as I32
+		gMockInfoLogKind = 0 as I32
+		gMockFboStatus = GL_FRAMEBUFFER_COMPLETE
+		gMockCreateZero = false
+		gMockGenShader = 0
+		gMockDelShader = 0
+		gMockDetachShader = 0
+		gMockGenProgram = 0
+		gMockDelProgram = 0
+		gMockGenBuffer = 0
+		gMockDelBuffer = 0
+		gMockGenVao = 0
+		gMockDelVao = 0
+		gMockGenTex = 0
+		gMockDelTex = 0
+		gMockGenFbo = 0
+		gMockDelFbo = 0
+		gMockUniformLookupCalls = 0
+		gMockUniformCalls = 0
+		gMockDrawArraysCalls = 0
+		gMockDrawElementsCalls = 0
+		gMockBufferSubCalls = 0
+		gMockTexSubCalls = 0
+		gMockLastDrawCount = 0 as I32
+		gMockDrawBufferVal = GL_BACK
+		gMockReadBufferVal = GL_BACK
+		gMockDepthTest = false
+		gMockCullEnabled = false
+		gMockBlendEnabled = false
+		gMockDepthMask = 0u8
+		gMockDepthFunc = 0u32
+		gMockCullFace = 0u32
+		gMockFrontFace = 0u32
+		gMockBlendSrc = 0u32
+		gMockBlendDst = 0u32
+		gMockActiveTex = 0u32
+		gMockBoundTex = 0u32
+		gMockUnpackAlign = 0 as I32
+		gMockTexInternalFmt = 0 as I32
+		gMockTexFmt = 0u32
+		gMockTexType = 0u32
+		gMockLastMat12 = 0.0 as F32
+		gMockLastAttribStride = 0 as I32
+		gMockLastAttribOffset = 0usize
+		gMockBoundFbo = 0u32
+	}
+}
+
+fun MockGlGetError() -> U32 {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		let err = gMockError
+		gMockError = GL_NO_ERROR
+		err
+	}
+}
+
+fun MockGlEnable(cap: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		if cap == GL_DEPTH_TEST {
+			gMockDepthTest = true
+		}
+		if cap == GL_CULL_FACE {
+			gMockCullEnabled = true
+		}
+		if cap == GL_BLEND {
+			gMockBlendEnabled = true
+		}
+	}
+}
+
+fun MockGlDisable(cap: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		if cap == GL_DEPTH_TEST {
+			gMockDepthTest = false
+		}
+		if cap == GL_CULL_FACE {
+			gMockCullEnabled = false
+		}
+		if cap == GL_BLEND {
+			gMockBlendEnabled = false
+		}
+	}
+}
+
+fun MockGlBlendFunc(s: U32, d: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockBlendSrc = s
+		gMockBlendDst = d
+	}
+}
+
+fun MockGlCullFace(mode: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockCullFace = mode
+	}
+}
+
+fun MockGlFrontFace(mode: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockFrontFace = mode
+	}
+}
+
+fun MockGlDepthFunc(func: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDepthFunc = func
+	}
+}
+
+fun MockGlDepthMask(flag: U8) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDepthMask = flag
+	}
+}
+
+fun MockGlGenBuffers(_n: I32, out: *U32) {
+	// SAFETY: single-threaded mock GL callback writing count=1 output ID.
+	unsafe {
+		if gMockCreateZero {
+			*out = 0u32
+			return
+		}
+		*out = gMockNextId
+		gMockNextId += 1u32
+		gMockGenBuffer += 1
+	}
+}
+
+fun MockGlDeleteBuffers(_n: I32, _ids: *U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDelBuffer += 1
+	}
+}
+
+fun MockGlBindBuffer(_target: U32, _id: U32) {}
+
+fun MockGlBufferData(_target: U32, _size: ISize, _data: ?*ffi.CVoid, _usage: U32) {}
+
+fun MockGlBufferSubData(_target: U32, _offset: ISize, _size: ISize, _data: ?*ffi.CVoid) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockBufferSubCalls += 1
+	}
+}
+
+fun MockGlGenVertexArrays(_n: I32, out: *U32) {
+	// SAFETY: single-threaded mock GL callback writing count=1 output ID.
+	unsafe {
+		if gMockCreateZero {
+			*out = 0u32
+			return
+		}
+		*out = gMockNextId
+		gMockNextId += 1u32
+		gMockGenVao += 1
+	}
+}
+
+fun MockGlDeleteVertexArrays(_n: I32, _ids: *U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDelVao += 1
+	}
+}
+
+fun MockGlBindVertexArray(_id: U32) {}
+
+fun MockGlEnableVertexAttribArray(_index: U32) {}
+
+fun MockGlVertexAttribPointer(_idx: U32, _size: I32, _typ: U32, _norm: U8, stride: I32, offset: USize) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockLastAttribStride = stride
+		gMockLastAttribOffset = offset
+	}
+}
+
+fun MockGlCreateShader(shaderType: U32) -> U32 {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		if gMockCreateZero {
+			return 0u32
+		}
+		let id = gMockNextId
+		gMockNextId += 1u32
+		gMockGenShader += 1
+		if shaderType == GL_VERTEX_SHADER {
+			gMockLastVsId = id
+		}
+		if shaderType == GL_FRAGMENT_SHADER {
+			gMockLastFsId = id
+		}
+		id
+	}
+}
+
+fun MockGlShaderSource(_shader: U32, _count: I32, _strings: *USize, _lengths: ?*I32) {}
+
+fun MockGlCompileShader(_shader: U32) {}
+
+fun MockGlGetShaderiv(shader: U32, pname: U32, out: *I32) {
+	// SAFETY: single-threaded mock GL callback writing output slot.
+	unsafe {
+		if pname == GL_COMPILE_STATUS {
+			*out = if shader == gMockLastVsId {
+				gMockVsCompileOk
+			} else {
+				gMockFsCompileOk
+			}
+			return
+		}
+		if pname == GL_INFO_LOG_LENGTH {
+			*out = gMockReportedInfoLogLen
+			return
+		}
+		*out = 0 as I32
+	}
+}
+
+fun WriteMockInfoLog(msg: String, bufSize: I32, outLen: ?*I32, buf: *U8) {
+	var n = msg.Len()
+	let cap = (bufSize - 1 as I32) as I64
+	if cap < 0 {
+		return
+	}
+	if n > cap {
+		n = cap
+	}
+	var i: I64 = 0
+	for i < n {
+		// SAFETY: mock GL writes within caller-provided `buf[0..bufSize]`.
+		unsafe {
+			buf[i] = msg.ByteAt(i)
+		}
+		i += 1
+	}
+	// SAFETY: mock GL writes trailing NUL within `buf[0..bufSize]`.
+	unsafe {
+		buf[n] = 0u8
+	}
+	if let .Some(pLen) = outLen {
+		// SAFETY: mock GL writes actual byte count into non-null `outLen`.
+		unsafe {
+			*pLen = n as I32
+		}
+	}
+}
+
+fun MockGlGetShaderInfoLog(_shader: U32, bufSize: I32, outLen: ?*I32, buf: *U8) {
+	// SAFETY: single-threaded mock GL callback.
+	let msg = unsafe {
+		if gMockInfoLogKind == 1 as I32 {
+			"ERROR: 0:1: syntax error near foo"
+		} else {
+			""
+		}
+	}
+	WriteMockInfoLog(msg, bufSize, outLen, buf)
+}
+
+fun MockGlDeleteShader(_shader: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDelShader += 1
+	}
+}
+
+fun MockGlCreateProgram() -> U32 {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		if gMockCreateZero {
+			return 0u32
+		}
+		let id = gMockNextId
+		gMockNextId += 1u32
+		gMockGenProgram += 1
+		id
+	}
+}
+
+fun MockGlAttachShader(_program: U32, _shader: U32) {}
+
+fun MockGlDetachShader(_program: U32, _shader: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDetachShader += 1
+	}
+}
+
+fun MockGlLinkProgram(_program: U32) {}
+
+fun MockGlGetProgramiv(_program: U32, pname: U32, out: *I32) {
+	// SAFETY: single-threaded mock GL callback writing output slot.
+	unsafe {
+		if pname == GL_LINK_STATUS {
+			*out = gMockLinkOk
+			return
+		}
+		if pname == GL_INFO_LOG_LENGTH {
+			*out = gMockReportedInfoLogLen
+			return
+		}
+		*out = 0 as I32
+	}
+}
+
+fun MockGlGetProgramInfoLog(_program: U32, bufSize: I32, outLen: ?*I32, buf: *U8) {
+	// SAFETY: single-threaded mock GL callback.
+	let msg = unsafe {
+		if gMockInfoLogKind == 2 as I32 {
+			"ERROR: link mismatch varying vUv"
+		} else {
+			""
+		}
+	}
+	WriteMockInfoLog(msg, bufSize, outLen, buf)
+}
+
+fun MockGlUseProgram(_program: U32) {}
+
+fun MockGlDeleteProgram(_program: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDelProgram += 1
+	}
+}
+
+fun MockGlGetUniformLocation(_program: U32, name: *U8) -> I32 {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockUniformLookupCalls += 1
+	}
+	if CStrEquals(name, "uMissing") {
+		return -1 as I32
+	}
+	if CStrEquals(name, "uMvp") {
+		return 7 as I32
+	}
+	3 as I32
+}
+
+fun MockGlUniform1i(_loc: I32, _v: I32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockUniformCalls += 1
+	}
+}
+
+fun MockGlUniform1f(_loc: I32, _v: F32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockUniformCalls += 1
+	}
+}
+
+fun MockGlUniform3f(_loc: I32, _x: F32, _y: F32, _z: F32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockUniformCalls += 1
+	}
+}
+
+fun MockGlUniform4f(_loc: I32, _x: F32, _y: F32, _z: F32, _w: F32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockUniformCalls += 1
+	}
+}
+
+fun MockGlUniformMatrix4fv(_loc: I32, _count: I32, _tr: U8, vals: *F32) {
+	// SAFETY: single-threaded mock GL callback reading element 12 of 16-float column-major mat4.
+	unsafe {
+		gMockUniformCalls += 1
+		gMockLastMat12 = vals[12]
+	}
+}
+
+fun MockGlGenTextures(_n: I32, out: *U32) {
+	// SAFETY: single-threaded mock GL callback writing count=1 output ID.
+	unsafe {
+		if gMockCreateZero {
+			*out = 0u32
+			return
+		}
+		*out = gMockNextId
+		gMockNextId += 1u32
+		gMockGenTex += 1
+	}
+}
+
+fun MockGlDeleteTextures(_n: I32, _ids: *U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDelTex += 1
+	}
+}
+
+fun MockGlBindTexture(_target: U32, id: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockBoundTex = id
+	}
+}
+
+fun MockGlActiveTexture(unit: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockActiveTex = unit
+	}
+}
+
+fun MockGlPixelStorei(pname: U32, param: I32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		if pname == GL_UNPACK_ALIGNMENT {
+			gMockUnpackAlign = param
+		}
+	}
+}
+
+fun MockGlTexParameteri(_target: U32, _pname: U32, _param: I32) {}
+
+fun MockGlTexImage2D(
+	_target: U32,
+	_lvl: I32,
+	internalFmt: I32,
+	_w: I32,
+	_h: I32,
+	_b: I32,
+	fmt: U32,
+	typ: U32,
+	_px: ?*ffi.CVoid
+) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockTexInternalFmt = internalFmt
+		gMockTexFmt = fmt
+		gMockTexType = typ
+	}
+}
+
+fun MockGlTexSubImage2D(
+	_target: U32,
+	_lvl: I32,
+	_x: I32,
+	_y: I32,
+	_w: I32,
+	_h: I32,
+	_fmt: U32,
+	_typ: U32,
+	_px: ?*ffi.CVoid
+) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockTexSubCalls += 1
+	}
+}
+
+fun MockGlGenFramebuffers(_n: I32, out: *U32) {
+	// SAFETY: single-threaded mock GL callback writing count=1 output ID.
+	unsafe {
+		if gMockCreateZero {
+			*out = 0u32
+			return
+		}
+		*out = gMockNextId
+		gMockNextId += 1u32
+		gMockGenFbo += 1
+	}
+}
+
+fun MockGlDeleteFramebuffers(_n: I32, _ids: *U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDelFbo += 1
+	}
+}
+
+fun MockGlBindFramebuffer(_target: U32, id: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockBoundFbo = id
+	}
+}
+
+fun MockGlFramebufferTexture2D(_target: U32, _att: U32, _texTarget: U32, _tex: U32, _lvl: I32) {}
+
+fun MockGlCheckFramebufferStatus(_target: U32) -> U32 {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockFboStatus
+	}
+}
+
+fun MockGlDrawBuffer(mode: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDrawBufferVal = mode
+	}
+}
+
+fun MockGlReadBuffer(mode: U32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockReadBufferVal = mode
+	}
+}
+
+fun MockGlDrawArrays(_mode: U32, _first: I32, count: I32) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDrawArraysCalls += 1
+		gMockLastDrawCount = count
+	}
+}
+
+fun MockGlDrawElements(_mode: U32, count: I32, _typ: U32, _off: USize) {
+	// SAFETY: single-threaded mock GL callback.
+	unsafe {
+		gMockDrawElementsCalls += 1
+		gMockLastDrawCount = count
+	}
+}
+
+fun NewMockGlApi() -> GlApi {
+	var api = GlApi.Empty()
+	api.glGetError = .Some(ffi.CFunc.Of(MockGlGetError))
+	api.glEnable = .Some(ffi.CFunc.Of(MockGlEnable))
+	api.glDisable = .Some(ffi.CFunc.Of(MockGlDisable))
+	api.glBlendFunc = .Some(ffi.CFunc.Of(MockGlBlendFunc))
+	api.glCullFace = .Some(ffi.CFunc.Of(MockGlCullFace))
+	api.glFrontFace = .Some(ffi.CFunc.Of(MockGlFrontFace))
+	api.glDepthFunc = .Some(ffi.CFunc.Of(MockGlDepthFunc))
+	api.glDepthMask = .Some(ffi.CFunc.Of(MockGlDepthMask))
+	api.glGenBuffers = .Some(ffi.CFunc.Of(MockGlGenBuffers))
+	api.glDeleteBuffers = .Some(ffi.CFunc.Of(MockGlDeleteBuffers))
+	api.glBindBuffer = .Some(ffi.CFunc.Of(MockGlBindBuffer))
+	api.glBufferData = .Some(ffi.CFunc.Of(MockGlBufferData))
+	api.glBufferSubData = .Some(ffi.CFunc.Of(MockGlBufferSubData))
+	api.glGenVertexArrays = .Some(ffi.CFunc.Of(MockGlGenVertexArrays))
+	api.glDeleteVertexArrays = .Some(ffi.CFunc.Of(MockGlDeleteVertexArrays))
+	api.glBindVertexArray = .Some(ffi.CFunc.Of(MockGlBindVertexArray))
+	api.glEnableVertexAttribArray = .Some(ffi.CFunc.Of(MockGlEnableVertexAttribArray))
+	api.glVertexAttribPointer = .Some(ffi.CFunc.Of(MockGlVertexAttribPointer))
+	api.glCreateShader = .Some(ffi.CFunc.Of(MockGlCreateShader))
+	api.glShaderSource = .Some(ffi.CFunc.Of(MockGlShaderSource))
+	api.glCompileShader = .Some(ffi.CFunc.Of(MockGlCompileShader))
+	api.glGetShaderiv = .Some(ffi.CFunc.Of(MockGlGetShaderiv))
+	api.glGetShaderInfoLog = .Some(ffi.CFunc.Of(MockGlGetShaderInfoLog))
+	api.glDeleteShader = .Some(ffi.CFunc.Of(MockGlDeleteShader))
+	api.glCreateProgram = .Some(ffi.CFunc.Of(MockGlCreateProgram))
+	api.glAttachShader = .Some(ffi.CFunc.Of(MockGlAttachShader))
+	api.glDetachShader = .Some(ffi.CFunc.Of(MockGlDetachShader))
+	api.glLinkProgram = .Some(ffi.CFunc.Of(MockGlLinkProgram))
+	api.glGetProgramiv = .Some(ffi.CFunc.Of(MockGlGetProgramiv))
+	api.glGetProgramInfoLog = .Some(ffi.CFunc.Of(MockGlGetProgramInfoLog))
+	api.glUseProgram = .Some(ffi.CFunc.Of(MockGlUseProgram))
+	api.glDeleteProgram = .Some(ffi.CFunc.Of(MockGlDeleteProgram))
+	api.glGetUniformLocation = .Some(ffi.CFunc.Of(MockGlGetUniformLocation))
+	api.glUniform1i = .Some(ffi.CFunc.Of(MockGlUniform1i))
+	api.glUniform1f = .Some(ffi.CFunc.Of(MockGlUniform1f))
+	api.glUniform3f = .Some(ffi.CFunc.Of(MockGlUniform3f))
+	api.glUniform4f = .Some(ffi.CFunc.Of(MockGlUniform4f))
+	api.glUniformMatrix4fv = .Some(ffi.CFunc.Of(MockGlUniformMatrix4fv))
+	api.glGenTextures = .Some(ffi.CFunc.Of(MockGlGenTextures))
+	api.glDeleteTextures = .Some(ffi.CFunc.Of(MockGlDeleteTextures))
+	api.glBindTexture = .Some(ffi.CFunc.Of(MockGlBindTexture))
+	api.glActiveTexture = .Some(ffi.CFunc.Of(MockGlActiveTexture))
+	api.glPixelStorei = .Some(ffi.CFunc.Of(MockGlPixelStorei))
+	api.glTexParameteri = .Some(ffi.CFunc.Of(MockGlTexParameteri))
+	api.glTexImage2D = .Some(ffi.CFunc.Of(MockGlTexImage2D))
+	api.glTexSubImage2D = .Some(ffi.CFunc.Of(MockGlTexSubImage2D))
+	api.glGenFramebuffers = .Some(ffi.CFunc.Of(MockGlGenFramebuffers))
+	api.glDeleteFramebuffers = .Some(ffi.CFunc.Of(MockGlDeleteFramebuffers))
+	api.glBindFramebuffer = .Some(ffi.CFunc.Of(MockGlBindFramebuffer))
+	api.glFramebufferTexture2D = .Some(ffi.CFunc.Of(MockGlFramebufferTexture2D))
+	api.glCheckFramebufferStatus = .Some(ffi.CFunc.Of(MockGlCheckFramebufferStatus))
+	api.glDrawBuffer = .Some(ffi.CFunc.Of(MockGlDrawBuffer))
+	api.glReadBuffer = .Some(ffi.CFunc.Of(MockGlReadBuffer))
+	api.glDrawArrays = .Some(ffi.CFunc.Of(MockGlDrawArrays))
+	api.glDrawElements = .Some(ffi.CFunc.Of(MockGlDrawElements))
+	api
+}

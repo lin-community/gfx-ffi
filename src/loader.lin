@@ -95,25 +95,44 @@ fun TrimAscii(s: String) -> String {
 
 fun AppendUniqueNonEmpty(list: List[String], item: String) {
 	let t = TrimAscii(item)
-	if t.Len() == 0 { return }
+	if t.Len() == 0 {
+		return
+	}
 	for existing in list {
-		if existing == t { return }
+		if existing == t {
+			return
+		}
 	}
 	list.Push(t)
 }
 
 fun VulkanDefaultLibraryNames(osName: String) -> List[String] {
-	if osName == "windows" { return ["vulkan-1.dll"] }
+	if osName == "windows" {
+		return ["vulkan-1.dll"]
+	}
 	if osName == "macos" {
-		return ["libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib", "/usr/local/lib/libvulkan.1.dylib", "/opt/homebrew/lib/libvulkan.1.dylib", "/opt/homebrew/lib/libMoltenVK.dylib"]
+		return [
+			"libvulkan.1.dylib",
+			"libvulkan.dylib",
+			"libMoltenVK.dylib",
+			"/usr/local/lib/libvulkan.1.dylib",
+			"/opt/homebrew/lib/libvulkan.1.dylib",
+			"/opt/homebrew/lib/libMoltenVK.dylib"
+		]
 	}
 	["libvulkan.so.1", "libvulkan.so", "/usr/lib/libvulkan.so.1", "/usr/local/lib/libvulkan.so.1"]
 }
 
 fun OpenGlDefaultLibraryNames(osName: String) -> List[String] {
-	if osName == "windows" { return ["opengl32.dll"] }
+	if osName == "windows" {
+		return ["opengl32.dll"]
+	}
 	if osName == "macos" {
-		return ["/System/Library/Frameworks/OpenGL.framework/OpenGL", "/System/Library/Frameworks/OpenGL.framework/Versions/Current/OpenGL", "libGL.dylib"]
+		return [
+			"/System/Library/Frameworks/OpenGL.framework/OpenGL",
+			"/System/Library/Frameworks/OpenGL.framework/Versions/Current/OpenGL",
+			"libGL.dylib"
+		]
 	}
 	["libGL.so.1", "libGL.so", "libOpenGL.so.0"]
 }

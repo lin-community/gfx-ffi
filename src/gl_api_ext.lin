@@ -1,0 +1,268 @@
+//! Safe wrapper methods on `GlApi` for OpenGL 3.3 Core info logs, sub-data updates,
+//! mipmaps, framebuffers, and rasterization/depth state toggles.
+
+import core.ffi
+import std.ffi as sffi
+
+/// Upper bound on shader/program info log allocation to defend against bogus driver lengths.
+pub const GL_MAX_INFO_LOG_BYTES: I32 = 65536 as I32
+
+fun ClampInfoLogCap(requested: I32) -> I32 {
+	if requested < 1 as I32 {
+		return 1 as I32
+	}
+	if requested > GL_MAX_INFO_LOG_BYTES {
+		return GL_MAX_INFO_LOG_BYTES
+	}
+	requested
+}
+
+fun ReadInfoLogBuffer(buf: List[U8], written: I32, cap: I32) -> String {
+	var n = written
+	if n < 0 as I32 {
+		n = 0 as I32
+	}
+	if n > cap {
+		n = cap
+	}
+	for n > 0 as I32 && buf[(n - 1 as I32) as I64] == 0u8 {
+		n -= 1 as I32
+	}
+	if n <= 0 as I32 {
+		return ""
+	}
+	fixed (buf) {
+		// SAFETY: `buf` is pinned by `fixed` and `0 < n <= cap <= buf.Len()`, so reading `n` bytes is in bounds.
+		return unsafe sffi.StringFromBytes(buf.AsPtr(), n as I64)
+	}
+}
+
+def GlApi {
+	// --- Shader & Program Info Logs / Detach ---
+
+	pub fun GetShaderInfoLog(self, shader: U32, maxLen: I32) -> String ! GfxError {
+		let fnPtr = match self.glGetShaderInfoLog {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGetShaderInfoLog unavailable"))
+		}
+		let cap = ClampInfoLogCap(maxLen)
+		var buf: List[U8] = List[U8].WithCapacity(cap as I64)
+		var i: I32 = 0 as I32
+		for i < cap {
+			buf.Push(0u8)
+			i += 1 as I32
+		}
+		var written: I32 = 0 as I32
+		fixed (buf) {
+			// SAFETY: `fnPtr` matches `glGetShaderInfoLog`; `buf` is pinned with length `cap >= 1` and `&written` is writable.
+			unsafe fnPtr(shader, cap, .Some(&written), buf.AsPtr())
+		}
+		.Ok(ReadInfoLogBuffer(buf, written, cap))
+	}
+
+	pub fun GetProgramInfoLog(self, program: U32, maxLen: I32) -> String ! GfxError {
+		let fnPtr = match self.glGetProgramInfoLog {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGetProgramInfoLog unavailable"))
+		}
+		let cap = ClampInfoLogCap(maxLen)
+		var buf: List[U8] = List[U8].WithCapacity(cap as I64)
+		var i: I32 = 0 as I32
+		for i < cap {
+			buf.Push(0u8)
+			i += 1 as I32
+		}
+		var written: I32 = 0 as I32
+		fixed (buf) {
+			// SAFETY: `fnPtr` matches `glGetProgramInfoLog`; `buf` is pinned with length `cap >= 1` and `&written` is writable.
+			unsafe fnPtr(program, cap, .Some(&written), buf.AsPtr())
+		}
+		.Ok(ReadInfoLogBuffer(buf, written, cap))
+	}
+
+	pub fun DetachShader(self, program: U32, shader: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDetachShader {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDetachShader unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glDetachShader` matching OpenGL C ABI `(U32, U32) -> Unit`.
+		unsafe fnPtr(program, shader)
+		.Ok(.())
+	}
+
+	// --- Buffer Sub-Data & Texture Updates ---
+
+	pub fun BufferSubData(self, target: U32, offsetBytes: I64, sizeBytes: I64, data: ?*ffi.CVoid) -> Unit ! GfxError {
+		let fnPtr = match self.glBufferSubData {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glBufferSubData unavailable"))
+		}
+		// SAFETY: `fnPtr` matches `glBufferSubData`; caller guarantees `data` (if non-null) is readable for `sizeBytes` bytes.
+		unsafe fnPtr(target, offsetBytes as ISize, sizeBytes as ISize, data)
+		.Ok(.())
+	}
+
+	pub fun TexSubImage2D(
+		self,
+		target: U32,
+		level: I32,
+		xOffset: I32,
+		yOffset: I32,
+		width: I32,
+		height: I32,
+		format: U32,
+		typ: U32,
+		pixels: ?*ffi.CVoid
+	) -> Unit ! GfxError {
+		let fnPtr = match self.glTexSubImage2D {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glTexSubImage2D unavailable"))
+		}
+		// SAFETY: `fnPtr` matches `glTexSubImage2D`; caller guarantees `pixels` (if non-null) covers `width x height` in `format`/`typ`.
+		unsafe fnPtr(target, level, xOffset, yOffset, width, height, format, typ, pixels)
+		.Ok(.())
+	}
+
+	pub fun PixelStorei(self, pname: U32, param: I32) -> Unit ! GfxError {
+		let fnPtr = match self.glPixelStorei {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glPixelStorei unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glPixelStorei` matching OpenGL C ABI `(U32, I32) -> Unit`.
+		unsafe fnPtr(pname, param)
+		.Ok(.())
+	}
+
+	pub fun GenerateMipmap(self, target: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glGenerateMipmap {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGenerateMipmap unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glGenerateMipmap` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(target)
+		.Ok(.())
+	}
+
+	// --- Framebuffers ---
+
+	pub fun GenFramebuffer(self) -> U32 ! GfxError {
+		let fnPtr = match self.glGenFramebuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glGenFramebuffers unavailable"))
+		}
+		var id: U32 = 0u32
+		// SAFETY: `fnPtr` matches `glGenFramebuffers`; `&id` points to a valid writable `U32` slot matching count 1.
+		unsafe fnPtr(1 as I32, &id)
+		.Ok(id)
+	}
+
+	pub fun DeleteFramebuffer(self, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDeleteFramebuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDeleteFramebuffers unavailable"))
+		}
+		var localId = id
+		// SAFETY: `fnPtr` matches `glDeleteFramebuffers`; `&localId` points to a valid readable `U32` matching count 1.
+		unsafe fnPtr(1 as I32, &localId)
+		.Ok(.())
+	}
+
+	pub fun BindFramebuffer(self, target: U32, id: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glBindFramebuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glBindFramebuffer unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glBindFramebuffer` matching OpenGL C ABI `(U32, U32) -> Unit`.
+		unsafe fnPtr(target, id)
+		.Ok(.())
+	}
+
+	pub fun FramebufferTexture2D(
+		self,
+		target: U32,
+		attachment: U32,
+		texTarget: U32,
+		texture: U32,
+		level: I32
+	) -> Unit ! GfxError {
+		let fnPtr = match self.glFramebufferTexture2D {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glFramebufferTexture2D unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glFramebufferTexture2D` matching OpenGL C ABI `(U32, U32, U32, U32, I32) -> Unit`.
+		unsafe fnPtr(target, attachment, texTarget, texture, level)
+		.Ok(.())
+	}
+
+	pub fun CheckFramebufferStatus(self, target: U32) -> U32 ! GfxError {
+		let fnPtr = match self.glCheckFramebufferStatus {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glCheckFramebufferStatus unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glCheckFramebufferStatus` matching OpenGL C ABI `(U32) -> U32`.
+		.Ok(unsafe fnPtr(target))
+	}
+
+	pub fun DrawBuffer(self, mode: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDrawBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDrawBuffer unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glDrawBuffer` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(mode)
+		.Ok(.())
+	}
+
+	pub fun ReadBuffer(self, mode: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glReadBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glReadBuffer unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glReadBuffer` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(mode)
+		.Ok(.())
+	}
+
+	// --- Rasterization & Depth State ---
+
+	pub fun CullFace(self, mode: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glCullFace {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glCullFace unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glCullFace` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(mode)
+		.Ok(.())
+	}
+
+	pub fun FrontFace(self, mode: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glFrontFace {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glFrontFace unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glFrontFace` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(mode)
+		.Ok(.())
+	}
+
+	pub fun DepthFunc(self, func: U32) -> Unit ! GfxError {
+		let fnPtr = match self.glDepthFunc {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDepthFunc unavailable"))
+		}
+		// SAFETY: `fnPtr` was resolved as `glDepthFunc` matching OpenGL C ABI `(U32) -> Unit`.
+		unsafe fnPtr(func)
+		.Ok(.())
+	}
+
+	pub fun DepthMask(self, writeEnable: Bool) -> Unit ! GfxError {
+		let fnPtr = match self.glDepthMask {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("glDepthMask unavailable"))
+		}
+		let flag = if writeEnable { GL_TRUE } else { GL_FALSE }
+		// SAFETY: `fnPtr` was resolved as `glDepthMask` matching OpenGL C ABI `(U8) -> Unit`.
+		unsafe fnPtr(flag)
+		.Ok(.())
+	}
+}
