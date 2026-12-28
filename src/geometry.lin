@@ -96,9 +96,10 @@ def VertexLayout {
 
 	/// Appends an attribute at `location` and advances `stride` by `format.ByteSize()`.
 	pub fun Push(self, location: U32, name: String, format: VertexAttribFormat) -> VertexLayout {
-		let attrs: List[VertexAttribute] = []
-		for a in self.attributes {
-			attrs.Push(a)
+		let n = self.attributes.Len()
+		let attrs = List[VertexAttribute].WithCapacity(n + 1)
+		if n > 0 {
+			attrs.AppendSlice(self.attributes.AsSlice())
 		}
 		attrs.Push(VertexAttribute{
 			location: location
@@ -111,9 +112,10 @@ def VertexLayout {
 
 	/// Appends manual padding bytes (useful for std140/4-byte alignment).
 	pub fun Pad(self, bytes: I64) -> VertexLayout {
-		let attrs: List[VertexAttribute] = []
-		for a in self.attributes {
-			attrs.Push(a)
+		let n = self.attributes.Len()
+		let attrs = List[VertexAttribute].WithCapacity(n)
+		if n > 0 {
+			attrs.AppendSlice(self.attributes.AsSlice())
 		}
 		let nextStride = if bytes > 0 {
 			self.stride + bytes

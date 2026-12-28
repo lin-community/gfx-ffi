@@ -27,16 +27,54 @@ pub fun VK_API_VERSION_PATCH(version: U32) -> U32 {
 	version & 0xFFFu32
 }
 
+@NoGC
+fun WriteU32Dec(buf: Slice[U8], pos: I64, value: U32) -> I64 {
+	// SAFETY: callers size `buf` >= 48 bytes; max U32 is 10 digits.
+	if value == 0u32 {
+		buf[pos] = b'0'
+		return pos + 1
+	}
+	var tmp = Array[U8, 10].Zero()
+	var n: I64 = 0
+	var v = value
+	for v > 0u32 {
+		tmp[n] = (b'0' as U32 + v % 10u32) as U8
+		v /= 10u32
+		n += 1
+	}
+	var p = pos
+	for n > 0 {
+		n -= 1
+		buf[p] = tmp[n]
+		p += 1
+	}
+	p
+}
+
 /// Formats a packed Vulkan API version as `"major.minor.patch"` (or `"v<variant>:major.minor.patch"` if variant != 0).
 pub fun VkFormatApiVersion(version: U32) -> String {
 	let v = VK_API_VERSION_VARIANT(version)
-	let maj = (VK_API_VERSION_MAJOR(version) as I64).ToString()
-	let min = (VK_API_VERSION_MINOR(version) as I64).ToString()
-	let pat = (VK_API_VERSION_PATCH(version) as I64).ToString()
-	if v == 0u32 {
-		return maj + "." + min + "." + pat
+	let maj = VK_API_VERSION_MAJOR(version)
+	let min = VK_API_VERSION_MINOR(version)
+	let pat = VK_API_VERSION_PATCH(version)
+	let buf = Array[U8, 48].Zero()
+	let s = buf.AsSlice()
+	var p: I64 = 0
+	if v != 0u32 {
+		s[p] = b'v'
+		p += 1
+		p = WriteU32Dec(s, p, v)
+		s[p] = b':'
+		p += 1
 	}
-	"v" + (v as I64).ToString() + ":" + maj + "." + min + "." + pat
+	p = WriteU32Dec(s, p, maj)
+	s[p] = b'.'
+	p += 1
+	p = WriteU32Dec(s, p, min)
+	s[p] = b'.'
+	p += 1
+	p = WriteU32Dec(s, p, pat)
+	String.FromBytes(s[0..p])
 }
 
 pub const VK_API_VERSION_1_0: U32 = 4194304u32 // (1 << 22)
