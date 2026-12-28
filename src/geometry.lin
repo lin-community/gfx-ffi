@@ -144,7 +144,7 @@ def VertexLayout {
 				attr.format.GlType(),
 				attr.format.IsNormalized(),
 				strideI32,
-				attr.offset
+				attr.offset,
 			)
 		}
 		.Ok(.())

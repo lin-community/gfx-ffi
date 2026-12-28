@@ -2,7 +2,7 @@
 
 import core.ffi
 import dynload
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 
 // --- OpenGL 4.6 Dynamic Loader & API Function Table ---
@@ -28,7 +28,7 @@ pub struct GlLoader {
 
 fun NewGlLoaderLifecycle(
 	handle: ?dynload.DynHandle,
-	procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]
+	procCallback: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid],
 ) -> ^GlLoaderLifecycle {
 	box GlLoaderLifecycle{
 		handle: handle

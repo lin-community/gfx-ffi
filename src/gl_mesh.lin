@@ -27,7 +27,7 @@ fun CreateMeshInternal(
 	vertices: Slice[U8],
 	indices: Slice[U32],
 	dynamicDraw: Bool,
-	lifecycle: ?^GlLoaderLifecycle
+	lifecycle: ?^GlLoaderLifecycle,
 ) -> GlMesh ! GfxError {
 	let stride = layout.Stride()
 	if stride <= 0 {
@@ -130,7 +130,7 @@ def GlMesh {
 		layout: VertexLayout,
 		vertices: Slice[U8],
 		indices: Slice[U32],
-		dynamicDraw: Bool
+		dynamicDraw: Bool,
 	) -> GlMesh ! GfxError {
 		CreateMeshInternal(api, layout, vertices, indices, dynamicDraw, .None)
 	}
@@ -142,7 +142,7 @@ def GlMesh {
 		layout: VertexLayout,
 		vertices: Slice[U8],
 		indices: Slice[U32],
-		dynamicDraw: Bool
+		dynamicDraw: Bool,
 	) -> GlMesh ! GfxError {
 		let lc = try RequireOpenGlLoader(loader)
 		CreateMeshInternal(api, layout, vertices, indices, dynamicDraw, .Some(lc))

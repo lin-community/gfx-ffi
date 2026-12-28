@@ -2,7 +2,7 @@
 
 import core.ffi
 import dynload
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 
 // --- Dynamic Vulkan Entry Loader & Instance Handle ---
@@ -87,7 +87,7 @@ fun MaybeUnloadVkEntry(lifecycle: ^VkEntryLifecycle) {
 fun LookupVkProc(
 	getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid],
 	instance: ?*ffi.CVoid,
-	name: String
+	name: String,
 ) -> ?*ffi.CVoid {
 	// SAFETY: sffi.ToCString allocates a NUL-terminated copy of `name` and returns .None on interior NUL.
 	let cname = match unsafe sffi.ToCString(name) {
@@ -422,7 +422,7 @@ def VkEntry {
 
 fun EnumeratePhysicalDevicesWithFn(
 	fnPtr: ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32],
-	instance: *ffi.CVoid
+	instance: *ffi.CVoid,
 ) -> List[*ffi.CVoid] ! GfxError {
 	var count: U32 = 0u32
 	// SAFETY: `fnPtr` matches `vkEnumeratePhysicalDevices`; `&count` is a valid writable `U32` for the count query.

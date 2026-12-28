@@ -46,7 +46,7 @@ def GlApi {
 			.None => return .Err(GfxError.SymbolNotFound("glGetShaderInfoLog unavailable"))
 		}
 		let cap = ClampInfoLogCap(maxLen)
-		var buf: List[U8] = List[U8].WithCapacity(cap as I64)
+		let buf: List[U8] = List[U8].WithCapacity(cap as I64)
 		var i: I32 = 0 as I32
 		for i < cap {
 			buf.Push(0u8)
@@ -66,7 +66,7 @@ def GlApi {
 			.None => return .Err(GfxError.SymbolNotFound("glGetProgramInfoLog unavailable"))
 		}
 		let cap = ClampInfoLogCap(maxLen)
-		var buf: List[U8] = List[U8].WithCapacity(cap as I64)
+		let buf: List[U8] = List[U8].WithCapacity(cap as I64)
 		var i: I32 = 0 as I32
 		for i < cap {
 			buf.Push(0u8)
@@ -112,7 +112,7 @@ def GlApi {
 		height: I32,
 		format: U32,
 		typ: U32,
-		pixels: ?*ffi.CVoid
+		pixels: ?*ffi.CVoid,
 	) -> Unit ! GfxError {
 		let fnPtr = match self.glTexSubImage2D {
 			.Some(f) => f
@@ -183,7 +183,7 @@ def GlApi {
 		attachment: U32,
 		texTarget: U32,
 		texture: U32,
-		level: I32
+		level: I32,
 	) -> Unit ! GfxError {
 		let fnPtr = match self.glFramebufferTexture2D {
 			.Some(f) => f

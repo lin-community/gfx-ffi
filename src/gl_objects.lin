@@ -255,7 +255,7 @@ fun CompileProgramInternal(
 	api: GlApi,
 	vertexSrc: String,
 	fragmentSrc: String,
-	lifecycle: ?^GlLoaderLifecycle
+	lifecycle: ?^GlLoaderLifecycle,
 ) -> GlShaderProgram ! GfxError {
 	try ValidateShaderSource(vertexSrc, "vertex")
 	try ValidateShaderSource(fragmentSrc, "fragment")
@@ -338,7 +338,7 @@ def GlShaderProgram {
 		loader: GlLoader,
 		api: GlApi,
 		vertexSrc: String,
-		fragmentSrc: String
+		fragmentSrc: String,
 	) -> GlShaderProgram ! GfxError {
 		let lc = try RequireOpenGlLoader(loader)
 		CompileProgramInternal(api, vertexSrc, fragmentSrc, .Some(lc))

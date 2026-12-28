@@ -129,7 +129,7 @@ def VkApplicationInfo {
 		engineName: ?*U8,
 		appVersion: U32,
 		engineVersion: U32,
-		apiVersion: U32
+		apiVersion: U32,
 	) -> VkApplicationInfo {
 		VkApplicationInfo{
 			sType: VK_STRUCTURE_TYPE_APPLICATION_INFO
@@ -221,7 +221,7 @@ def VkSubmitInfo {
 		commandBuffers: ?*ffi.CVoid,
 		commandBufferCount: U32,
 		signalSemaphores: ?*U64,
-		signalCount: U32
+		signalCount: U32,
 	) -> VkSubmitInfo {
 		VkSubmitInfo{
 			sType: VK_STRUCTURE_TYPE_SUBMIT_INFO

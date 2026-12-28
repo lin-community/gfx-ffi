@@ -29,7 +29,7 @@ fun CreateRgbaTextureInternal(
 	pixels: Slice[U8],
 	linearFilter: Bool,
 	repeatWrap: Bool,
-	lifecycle: ?^GlLoaderLifecycle
+	lifecycle: ?^GlLoaderLifecycle,
 ) -> GlTexture2D ! GfxError {
 	try ValidateTextureDim(width, height)
 	let expectedBytes = width as I64 * height as I64 * 4
@@ -71,7 +71,7 @@ fun CreateRgbaTextureInternal(
 				0 as I32,
 				GL_RGBA,
 				GL_UNSIGNED_BYTE,
-				.Some(ptr)
+				.Some(ptr),
 			)
 		}
 	} else {
@@ -84,7 +84,7 @@ fun CreateRgbaTextureInternal(
 			0 as I32,
 			GL_RGBA,
 			GL_UNSIGNED_BYTE,
-			.None
+			.None,
 		)
 	}
 	try api.CheckError("GlTexture2D.CreateRgba")
@@ -111,7 +111,7 @@ fun CreateDepthTextureInternal(
 	width: I32,
 	height: I32,
 	linearFilter: Bool,
-	lifecycle: ?^GlLoaderLifecycle
+	lifecycle: ?^GlLoaderLifecycle,
 ) -> GlTexture2D ! GfxError {
 	try ValidateTextureDim(width, height)
 	let id = try api.GenTexture()
@@ -139,7 +139,7 @@ fun CreateDepthTextureInternal(
 		0 as I32,
 		GL_DEPTH_COMPONENT,
 		GL_FLOAT,
-		.None
+		.None,
 	)
 	try api.CheckError("GlTexture2D.CreateDepth")
 	committed = true
@@ -169,7 +169,7 @@ def GlTexture2D {
 		height: I32,
 		pixels: Slice[U8],
 		linearFilter: Bool,
-		repeatWrap: Bool
+		repeatWrap: Bool,
 	) -> GlTexture2D ! GfxError {
 		CreateRgbaTextureInternal(api, width, height, pixels, linearFilter, repeatWrap, .None)
 	}
@@ -188,7 +188,7 @@ def GlTexture2D {
 		height: I32,
 		pixels: Slice[U8],
 		linearFilter: Bool,
-		repeatWrap: Bool
+		repeatWrap: Bool,
 	) -> GlTexture2D ! GfxError {
 		let lc = try RequireOpenGlLoader(loader)
 		CreateRgbaTextureInternal(api, width, height, pixels, linearFilter, repeatWrap, .Some(lc))
@@ -200,7 +200,7 @@ def GlTexture2D {
 		api: GlApi,
 		width: I32,
 		height: I32,
-		linearFilter: Bool
+		linearFilter: Bool,
 	) -> GlTexture2D ! GfxError {
 		let lc = try RequireOpenGlLoader(loader)
 		CreateDepthTextureInternal(api, width, height, linearFilter, .Some(lc))
@@ -256,7 +256,7 @@ def GlTexture2D {
 				height,
 				GL_RGBA,
 				GL_UNSIGNED_BYTE,
-				.Some(ptr)
+				.Some(ptr),
 			)
 		}
 		self.state.api.CheckError("GlTexture2D.UpdateSubRgba")
@@ -310,7 +310,7 @@ fun CreateFramebufferInternal(
 	api: GlApi,
 	color: ?GlTexture2D,
 	depth: ?GlTexture2D,
-	lifecycle: ?^GlLoaderLifecycle
+	lifecycle: ?^GlLoaderLifecycle,
 ) -> GlFramebuffer ! GfxError {
 	var hasColor = false
 	var hasDepth = false
@@ -407,7 +407,7 @@ def GlFramebuffer {
 		loader: GlLoader,
 		api: GlApi,
 		color: ?GlTexture2D,
-		depth: ?GlTexture2D
+		depth: ?GlTexture2D,
 	) -> GlFramebuffer ! GfxError {
 		let lc = try RequireOpenGlLoader(loader)
 		CreateFramebufferInternal(api, color, depth, .Some(lc))

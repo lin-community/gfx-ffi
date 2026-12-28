@@ -1,7 +1,7 @@
 //! Safe wrapper methods on `GlApi` dispatching to dynamically resolved OpenGL 4.6 entry points.
 
 import core.ffi
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 
 def GlApi {
@@ -258,7 +258,7 @@ def GlApi {
 		typ: U32,
 		normalized: Bool,
 		stride: I32,
-		offsetBytes: I64
+		offsetBytes: I64,
 	) -> Unit ! GfxError {
 		let fnPtr = match self.glVertexAttribPointer {
 			.Some(f) => f
@@ -458,7 +458,7 @@ def GlApi {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("glUniformMatrix4fv unavailable"))
 		}
-		var localMat = mat
+		let localMat = mat
 		let tr = if transpose { GL_TRUE } else { GL_FALSE }
 		// SAFETY: `fnPtr` matches `glUniformMatrix4fv`; `localMat.m.AsPtr()` points to 16 contiguous readable `F32`s matching count 1.
 		unsafe fnPtr(location, 1 as I32, tr, localMat.m.AsPtr())
@@ -529,7 +529,7 @@ def GlApi {
 		border: I32,
 		format: U32,
 		typ: U32,
-		pixels: ?*ffi.CVoid
+		pixels: ?*ffi.CVoid,
 	) -> Unit ! GfxError {
 		let fnPtr = match self.glTexImage2D {
 			.Some(f) => f

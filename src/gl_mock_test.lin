@@ -587,7 +587,7 @@ fun MockGlTexImage2D(
 	_b: I32,
 	fmt: U32,
 	typ: U32,
-	_px: ?*ffi.CVoid
+	_px: ?*ffi.CVoid,
 ) {
 	// SAFETY: single-threaded mock GL callback.
 	unsafe {
@@ -606,7 +606,7 @@ fun MockGlTexSubImage2D(
 	_h: I32,
 	_fmt: U32,
 	_typ: U32,
-	_px: ?*ffi.CVoid
+	_px: ?*ffi.CVoid,
 ) {
 	// SAFETY: single-threaded mock GL callback.
 	unsafe {

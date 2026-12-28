@@ -662,7 +662,7 @@ fun TestVulkanStructInitHelpersAndCacheDefaults(t: ^testing.Test) {
 		.None,
 		VK_MAKE_API_VERSION(0u32, 1u32, 0u32, 0u32),
 		VK_MAKE_API_VERSION(0u32, 2u32, 3u32, 0u32),
-		VK_API_VERSION_1_3
+		VK_API_VERSION_1_3,
 	)
 	t.Assert(app.sType == VK_STRUCTURE_TYPE_APPLICATION_INFO)
 	t.Assert(app.apiVersion == VK_API_VERSION_1_3)

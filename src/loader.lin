@@ -117,7 +117,7 @@ fun VulkanDefaultLibraryNames(osName: String) -> List[String] {
 			"libMoltenVK.dylib",
 			"/usr/local/lib/libvulkan.1.dylib",
 			"/opt/homebrew/lib/libvulkan.1.dylib",
-			"/opt/homebrew/lib/libMoltenVK.dylib"
+			"/opt/homebrew/lib/libMoltenVK.dylib",
 		]
 	}
 	["libvulkan.so.1", "libvulkan.so", "/usr/lib/libvulkan.so.1", "/usr/local/lib/libvulkan.so.1"]
@@ -131,7 +131,7 @@ fun OpenGlDefaultLibraryNames(osName: String) -> List[String] {
 		return [
 			"/System/Library/Frameworks/OpenGL.framework/OpenGL",
 			"/System/Library/Frameworks/OpenGL.framework/Versions/Current/OpenGL",
-			"libGL.dylib"
+			"libGL.dylib",
 		]
 	}
 	["libGL.so.1", "libGL.so", "libOpenGL.so.0"]
