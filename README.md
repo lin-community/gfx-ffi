@@ -1,6 +1,8 @@
 # gfx-ffi
 
-Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **OpenGL 3.3 Core / 4.6** in Lin, with pure-Lin `VertexLayout`, column-major `Mat4` helpers, and managed OpenGL 3.3 Core GPU objects. Zero compile-time `@Link` dependencies; 100% headless CI-safe.
+English | [简体中文](README.zh-CN.md)
+
+Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **OpenGL 3.3 Core / 4.6** in [Lin](https://github.com/linlang-dev/lin) (`>= 0.22.0`), with pure-Lin `VertexLayout`, column-major `Mat4` helpers, and managed OpenGL 3.3 Core GPU objects. Zero compile-time `@Link` dependencies; 100% headless CI-safe.
 
 ## Features
 
@@ -21,13 +23,18 @@ Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **
   - Managed GPU objects and render state machine: `GlCullMode`, `GlBlendMode`, `GlRenderState` (`Default`, `Opaque3D`, `TransparentAlpha`, `UiOverlay`, `Apply`), `GlShaderProgram` (with uniform location cache and zero-leak compile/link rollback), `GlMesh` (`VAO`/`VBO`/optional `EBO`), `GlTexture2D` (`RGBA8888` / `Depth`), and `GlFramebuffer` (offscreen color and depth-only shadow maps with completeness validation).
   - Pure-Lin `VertexLayout` stride/offset builder and right-handed column-major `Mat4` matrix math (`z in [-1, 1]`).
 
+## Requirements
+
+- **Lin**: `>= 0.22.0`
+- **Dependency**: `"lin-community/dynload" = ">=0.1.4"`
+
 ## Installation
 
 Add `gfx-ffi` to `lin.toml` using the underscore alias:
 
 ```toml
 [dependencies]
-gfx_ffi = { pkg = "lin-community/gfx-ffi", version = ">=0.2.0" }
+gfx_ffi = { pkg = "lin-community/gfx-ffi", version = "0.2.1" }
 ```
 
 ## Quick Start
@@ -51,7 +58,9 @@ pub fun RenderFrame(loader: gfx_ffi.GlLoader, api: gfx_ffi.GlApi, vsSrc: String,
 
 ## Performance Baselines
 
-Measured serially on an idle host (`lin bench 0.21.3` | `aarch64-macos` | `samples=5`, `warmup=50ms`, `time=200ms`):
+Latest recorded medians (`aarch64-macos`): `Mat4Mul` `72.3 ns`, `VertexLayoutBuild` `1.1 us`, `VkApiVersionFormat` `119.4 ns`, `GlRenderStateApplyMock` `397.2 ns`, `GlShaderUniformCacheMock` `114.4 ns`.
+
+Historical serial baseline (`lin bench 0.21.3` | `aarch64-macos` | `samples=5`, `warmup=50ms`, `time=200ms`):
 
 | Benchmark | 0.1.5 Baseline | 0.2.0 Median | Allocs / op | Notes |
 | :--- | :---: | :---: | :---: | :--- |

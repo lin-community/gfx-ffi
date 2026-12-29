@@ -1,6 +1,8 @@
 # gfx-ffi
 
-面向 Lin 的跨平台动态 `core.ffi` + `std.ffi` **Vulkan 1.3** 与 **OpenGL 3.3 Core / 4.6** 绑定库，内置纯 Lin `VertexLayout`、列主序 `Mat4` 辅助工具以及可释放的 OpenGL 3.3 Core 高层 GPU 对象封装。零编译期 `@Link` 依赖，100% 适配无头 CI 环境。
+[English](README.md) | 简体中文
+
+面向 [Lin](https://github.com/linlang-dev/lin)（`>= 0.22.0`）的跨平台动态 `core.ffi` + `std.ffi` **Vulkan 1.3** 与 **OpenGL 3.3 Core / 4.6** 绑定库，内置纯 Lin `VertexLayout`、列主序 `Mat4` 辅助工具以及可释放的 OpenGL 3.3 Core 高层 GPU 对象封装。零编译期 `@Link` 依赖，100% 适配无头 CI 环境。
 
 ## 功能特性
 
@@ -21,13 +23,18 @@
   - 高层 GPU 对象与声明式渲染状态机：`GlCullMode`、`GlBlendMode`、`GlRenderState`（`Default`、`Opaque3D`、`TransparentAlpha`、`UiOverlay`、`Apply`）、`GlShaderProgram`（带 uniform 位置缓存与编译/链接失败零泄漏回滚）、`GlMesh`（`VAO`/`VBO`/可选 `EBO`）、`GlTexture2D`（`RGBA8888` / `Depth`）与 `GlFramebuffer`（离屏颜色与仅深度阴影贴图，含完整性校验）。
   - 纯 Lin `VertexLayout` 步幅/偏移构建器与右手系列主序 `Mat4` 矩阵数学（`z in [-1, 1]`）。
 
+## 环境要求
+
+- **Lin**：`>= 0.22.0`
+- **依赖**：`"lin-community/dynload" = ">=0.1.4"`
+
 ## 安装
 
 在 `lin.toml` 中使用下划线别名引入 `gfx-ffi`：
 
 ```toml
 [dependencies]
-gfx_ffi = { pkg = "lin-community/gfx-ffi", version = ">=0.2.0" }
+gfx_ffi = { pkg = "lin-community/gfx-ffi", version = "0.2.1" }
 ```
 
 ## 快速开始
@@ -51,7 +58,9 @@ pub fun RenderFrame(loader: gfx_ffi.GlLoader, api: gfx_ffi.GlApi, vsSrc: String,
 
 ## 性能基线（Performance Baselines）
 
-空闲机器单队列串行实测（`lin bench 0.21.3` | `aarch64-macos` | `samples=5`, `warmup=50ms`, `time=200ms`）：
+最新参考中位数（`aarch64-macos`）：`Mat4Mul` `72.3 ns`、`VertexLayoutBuild` `1.1 us`、`VkApiVersionFormat` `119.4 ns`、`GlRenderStateApplyMock` `397.2 ns`、`GlShaderUniformCacheMock` `114.4 ns`。
+
+历史单队列串行基线（`lin bench 0.21.3` | `aarch64-macos` | `samples=5`, `warmup=50ms`, `time=200ms`）：
 
 | 基准函数 | 0.1.5 基线 | 0.2.0 中位数 | Allocs / op | 说明 |
 | :--- | :---: | :---: | :---: | :--- |
