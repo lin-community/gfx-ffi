@@ -876,12 +876,16 @@ def VkInstance {
 	/// Creates a logical `VkDevice` with one queue from `queueFamilyIndex` and resolves all Vulkan 1.3 device commands.
 	pub fun CreateDevice(self, physDev: *ffi.CVoid, queueFamilyIndex: U32) -> VkDevice ! GfxError {
 		var prio: F32 = 1.0 as F32
+		// SAFETY: prio stays alive on the stack for the synchronous CreateDeviceWithInfo call.
+		let prioPtr = unsafe &prio
 		var qInfo = VkDeviceQueueCreateInfo{
 			queueFamilyIndex: queueFamilyIndex
 			queueCount: 1u32
-			pQueuePriorities: .Some(unsafe &prio)
+			pQueuePriorities: .Some(prioPtr)
 		}
-		let dInfo = VkDeviceCreateInfo{ queueCreateInfoCount: 1u32; pQueueCreateInfos: .Some(unsafe &qInfo) }
+		// SAFETY: qInfo stays alive on the stack for the synchronous CreateDeviceWithInfo call.
+		let qInfoPtr = unsafe &qInfo
+		let dInfo = VkDeviceCreateInfo{ queueCreateInfoCount: 1u32; pQueueCreateInfos: .Some(qInfoPtr) }
 		self.CreateDeviceWithInfo(physDev, dInfo)
 	}
 

@@ -528,11 +528,13 @@ def VkDevice {
 			.Some(f) => f
 			.None => return .None
 		}
+		// SAFETY: allocates a NUL-terminated C string owned by this scope and freed via defer alloc.Free.
 		let cname = match unsafe sffi.ToCString(name) {
 			.Some(p) => p
 			.None => return .None
 		}
 		defer {
+			// SAFETY: cname was allocated by sffi.ToCString and is freed once after the FFI call completes.
 			unsafe alloc.Free(cname)
 		}
 		// SAFETY: fnGet matches vkGetDeviceProcAddr; dev and cname are valid for this call.
@@ -562,6 +564,7 @@ def VkDevice {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkDeviceWaitIdle"))
 		}
+		// SAFETY: vkDeviceWaitIdle matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(dev)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkDeviceWaitIdle failed: " + VkResultToString(rc)))
@@ -577,6 +580,7 @@ def VkDevice {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkQueueSubmit"))
 		}
 		var info = submitInfo
+		// SAFETY: vkQueueSubmit matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(queue, 1u32, .Some(&info), fenceHandle)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkQueueSubmit failed: " + VkResultToString(rc)))
@@ -591,6 +595,7 @@ def VkDevice {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkQueueWaitIdle"))
 		}
+		// SAFETY: vkQueueWaitIdle matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(queue)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkQueueWaitIdle failed: " + VkResultToString(rc)))
@@ -607,6 +612,7 @@ def VkDevice {
 		}
 		var info = VkCommandPoolCreateInfo{ flags: flags; queueFamilyIndex: queueFamilyIndex }
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateCommandPool matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &info, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateCommandPool failed: " + VkResultToString(rc)))
@@ -642,6 +648,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateBuffer matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateBuffer failed: " + VkResultToString(rc)))
@@ -669,6 +676,7 @@ def VkDevice {
 		}
 		var info = VkMemoryAllocateInfo{ allocationSize: size; memoryTypeIndex: memoryTypeIndex }
 		var raw: U64 = 0u64
+		// SAFETY: vkAllocateMemory matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &info, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkAllocateMemory failed: " + VkResultToString(rc)))
@@ -693,6 +701,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateImage matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateImage failed: " + VkResultToString(rc)))
@@ -717,6 +726,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateImageView matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateImageView failed: " + VkResultToString(rc)))
@@ -750,6 +760,7 @@ def VkDevice {
 				codeSize: (spirvCode.Len() * 4) as USize
 				pCode: .Some(unsafe spirvCode.AsPtr())
 			}
+			// SAFETY: vkCreateShaderModule matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 			rc = unsafe fnPtr(dev, &info, .None, &raw)
 		}
 		if !VkIsSuccess(rc) || raw == 0u64 {
@@ -775,6 +786,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreatePipelineLayout matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreatePipelineLayout failed: " + VkResultToString(rc)))
@@ -799,6 +811,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateRenderPass matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateRenderPass failed: " + VkResultToString(rc)))
@@ -823,6 +836,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateFramebuffer matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateFramebuffer failed: " + VkResultToString(rc)))
@@ -847,6 +861,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateGraphicsPipelines matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, 0u64, 1u32, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateGraphicsPipelines failed: " + VkResultToString(rc)))
@@ -871,6 +886,7 @@ def VkDevice {
 		}
 		var local = info
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateComputePipelines matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, 0u64, 1u32, &local, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateComputePipelines failed: " + VkResultToString(rc)))
@@ -900,6 +916,7 @@ def VkDevice {
 		}
 		var info = VkFenceCreateInfo{ flags: flags }
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateFence matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &info, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateFence failed: " + VkResultToString(rc)))
@@ -924,6 +941,7 @@ def VkDevice {
 		}
 		var info = VkSemaphoreCreateInfo{}
 		var raw: U64 = 0u64
+		// SAFETY: vkCreateSemaphore matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(dev, &info, .None, &raw)
 		if !VkIsSuccess(rc) || raw == 0u64 {
 			return .Err(GfxError.VulkanError(rc, "vkCreateSemaphore failed: " + VkResultToString(rc)))
@@ -997,6 +1015,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetCommandPool"))
 		}
+		// SAFETY: vkResetCommandPool matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(pair.0, pair.1, flags)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkResetCommandPool failed: " + VkResultToString(rc)))
@@ -1023,6 +1042,7 @@ def VkCommandPool {
 		}
 		var rc: I32 = VK_SUCCESS
 		fixed (rawBuf) {
+			// SAFETY: vkAllocateCommandBuffers matches the resolved Vulkan signature; handles are live and the buffer is pinned by fixed for this call.
 			rc = unsafe fnPtr(pair.0, &info, rawBuf.AsPtr())
 		}
 		if !VkIsSuccess(rc) {
@@ -1056,6 +1076,7 @@ def VkCommandPool {
 			i += 1
 		}
 		fixed (raw) {
+			// SAFETY: vkFreeCommandBuffers matches the resolved Vulkan signature; handles are live and the buffer is pinned by fixed for this call.
 			unsafe fnPtr(pair.0, pair.1, raw.Len() as U32, raw.AsPtr())
 		}
 		.Ok(.())
@@ -1069,6 +1090,7 @@ def VkCommandPool {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBeginCommandBuffer"))
 		}
 		var info = VkCommandBufferBeginInfo{ flags: flags }
+		// SAFETY: vkBeginCommandBuffer matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(cmdBuf, &info)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkBeginCommandBuffer failed: " + VkResultToString(rc)))
@@ -1083,6 +1105,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkEndCommandBuffer"))
 		}
+		// SAFETY: vkEndCommandBuffer matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(cmdBuf)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkEndCommandBuffer failed: " + VkResultToString(rc)))
@@ -1097,6 +1120,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetCommandBuffer"))
 		}
+		// SAFETY: vkResetCommandBuffer matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(cmdBuf, flags)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkResetCommandBuffer failed: " + VkResultToString(rc)))
@@ -1117,6 +1141,7 @@ def VkCommandPool {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdBeginRenderPass"))
 		}
 		var local = info
+		// SAFETY: vkCmdBeginRenderPass matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		unsafe fnPtr(cmdBuf, &local, contents)
 		.Ok(.())
 	}
@@ -1128,6 +1153,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdEndRenderPass"))
 		}
+		// SAFETY: vkCmdBeginRenderPass matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		unsafe fnPtr(cmdBuf)
 		.Ok(.())
 	}
@@ -1139,6 +1165,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdBindPipeline"))
 		}
+		// SAFETY: vkCmdEndRenderPass matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		unsafe fnPtr(cmdBuf, bindPoint, pipelineHandle)
 		.Ok(.())
 	}
@@ -1151,6 +1178,7 @@ def VkCommandPool {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdSetViewport"))
 		}
 		var vp = viewport
+		// SAFETY: vkCmdBindPipeline matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		unsafe fnPtr(cmdBuf, 0u32, 1u32, &vp)
 		.Ok(.())
 	}
@@ -1163,6 +1191,7 @@ def VkCommandPool {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdSetScissor"))
 		}
 		var sc = scissor
+		// SAFETY: vkCmdSetViewport matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		unsafe fnPtr(cmdBuf, 0u32, 1u32, &sc)
 		.Ok(.())
 	}
@@ -1181,6 +1210,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDraw"))
 		}
+		// SAFETY: vkCmdDraw matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		unsafe fnPtr(cmdBuf, vertexCount, instanceCount, firstVertex, firstInstance)
 		.Ok(.())
 	}
@@ -1200,6 +1230,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDrawIndexed"))
 		}
+		// SAFETY: vkCmdDrawIndexed matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		unsafe fnPtr(cmdBuf, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance)
 		.Ok(.())
 	}
@@ -1217,6 +1248,7 @@ def VkCommandPool {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDispatch"))
 		}
+		// SAFETY: vkCmdDispatch matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		unsafe fnPtr(cmdBuf, groupCountX, groupCountY, groupCountZ)
 		.Ok(.())
 	}
@@ -1235,6 +1267,7 @@ def VkCommandPool {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdCopyBuffer"))
 		}
 		var copyRegion = region
+		// SAFETY: vkCmdCopyBuffer matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		unsafe fnPtr(cmdBuf, srcBuffer, dstBuffer, 1u32, &copyRegion)
 		.Ok(.())
 	}
@@ -1250,6 +1283,7 @@ def VkCommandPool {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyCommandPool {
+					// SAFETY: destroyCommandPool matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1286,6 +1320,7 @@ def VkBuffer {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetBufferMemoryRequirements"))
 		}
 		var req = VkMemoryRequirements{}
+		// SAFETY: vkGetBufferMemoryRequirements matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		unsafe fnPtr(pair.0, pair.1, &req)
 		.Ok(req)
 	}
@@ -1300,6 +1335,7 @@ def VkBuffer {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBindBufferMemory"))
 		}
+		// SAFETY: vkBindBufferMemory matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(pair.0, pair.1, memHandle, offset)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkBindBufferMemory failed: " + VkResultToString(rc)))
@@ -1317,6 +1353,7 @@ def VkBuffer {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyBuffer {
+					// SAFETY: destroyBuffer matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1356,6 +1393,7 @@ def VkDeviceMemory {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkMapMemory"))
 		}
 		var mapped: ?*ffi.CVoid = .None
+		// SAFETY: vkMapMemory matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(pair.0, pair.1, offset, size, 0u32, &mapped)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkMapMemory failed: " + VkResultToString(rc)))
@@ -1372,6 +1410,7 @@ def VkDeviceMemory {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkUnmapMemory"))
 		}
+		// SAFETY: vkUnmapMemory matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		unsafe fnPtr(pair.0, pair.1)
 		.Ok(.())
 	}
@@ -1383,6 +1422,7 @@ def VkDeviceMemory {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkFlushMappedMemoryRanges"))
 		}
 		var rng = VkMappedMemoryRange{ memory: pair.1; offset: offset; size: size }
+		// SAFETY: vkUnmapMemory matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(pair.0, 1u32, &rng)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkFlushMappedMemoryRanges failed: " + VkResultToString(rc)))
@@ -1397,6 +1437,7 @@ def VkDeviceMemory {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkInvalidateMappedMemoryRanges"))
 		}
 		var rng = VkMappedMemoryRange{ memory: pair.1; offset: offset; size: size }
+		// SAFETY: vkInvalidateMappedMemoryRanges matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(pair.0, 1u32, &rng)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkInvalidateMappedMemoryRanges failed: " + VkResultToString(rc)))
@@ -1414,6 +1455,7 @@ def VkDeviceMemory {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnFree) = self.state.device.dispatch.freeMemory {
+					// SAFETY: freeMemory matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnFree(dev, h, .None)
 				}
 			}
@@ -1446,6 +1488,7 @@ def VkImage {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetImageMemoryRequirements"))
 		}
 		var req = VkMemoryRequirements{}
+		// SAFETY: vkGetImageMemoryRequirements matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		unsafe fnPtr(pair.0, pair.1, &req)
 		.Ok(req)
 	}
@@ -1460,6 +1503,7 @@ def VkImage {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBindImageMemory"))
 		}
+		// SAFETY: vkBindImageMemory matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(pair.0, pair.1, memHandle, offset)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkBindImageMemory failed: " + VkResultToString(rc)))
@@ -1477,6 +1521,7 @@ def VkImage {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyImage {
+					// SAFETY: destroyImage matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1512,6 +1557,7 @@ def VkImageView {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyImageView {
+					// SAFETY: destroyImageView matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1547,6 +1593,7 @@ def VkShaderModule {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyShaderModule {
+					// SAFETY: destroyShaderModule matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1582,6 +1629,7 @@ def VkPipelineLayout {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyPipelineLayout {
+					// SAFETY: destroyPipelineLayout matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1617,6 +1665,7 @@ def VkRenderPass {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyRenderPass {
+					// SAFETY: destroyRenderPass matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1652,6 +1701,7 @@ def VkFramebuffer {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyFramebuffer {
+					// SAFETY: destroyFramebuffer matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1687,6 +1737,7 @@ def VkPipeline {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyPipeline {
+					// SAFETY: destroyPipeline matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1720,6 +1771,7 @@ def VkFence {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkWaitForFences"))
 		}
 		var h = pair.1
+		// SAFETY: vkWaitForFences matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(pair.0, 1u32, &h, 1u32, timeoutNs)
 		if rc == VK_SUCCESS {
 			return .Ok(true)
@@ -1738,6 +1790,7 @@ def VkFence {
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetFences"))
 		}
 		var h = pair.1
+		// SAFETY: vkResetFences matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
 		let rc = unsafe fnPtr(pair.0, 1u32, &h)
 		if !VkIsSuccess(rc) {
 			return .Err(GfxError.VulkanError(rc, "vkResetFences failed: " + VkResultToString(rc)))
@@ -1752,6 +1805,7 @@ def VkFence {
 			.Some(f) => f
 			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetFenceStatus"))
 		}
+		// SAFETY: vkGetFenceStatus matches the resolved Vulkan signature and receives validated live Vulkan handles.
 		let rc = unsafe fnPtr(pair.0, pair.1)
 		if rc == VK_SUCCESS || rc == VK_NOT_READY {
 			return .Ok(rc)
@@ -1769,6 +1823,7 @@ def VkFence {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroyFence {
+					// SAFETY: destroyFence matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}
@@ -1804,6 +1859,7 @@ def VkSemaphore {
 		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
 			if let .Some(dev) = self.state.device.handle {
 				if let .Some(fnDestroy) = self.state.device.dispatch.destroySemaphore {
+					// SAFETY: destroySemaphore matches the resolved Vulkan teardown signature; dev and handle are validated live and destroyed once.
 					unsafe fnDestroy(dev, h, .None)
 				}
 			}

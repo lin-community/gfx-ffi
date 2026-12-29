@@ -16,40 +16,57 @@ jobs:
   check:
     name: Check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
 
     steps:
+      - name: Configure Git LF (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - name: Install Lin (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          LIN_NO_MODIFY_PATH=1 curl -fsSL https://linlang-dev.github.io/lin/install.sh | sh
+          LIN_NO_MODIFY_PATH=1 LIN_VERSION="$LIN_VERSION" curl -fsSL https://linlang-dev.github.io/lin/install.sh | sh
           echo "$HOME/.lin/bin" >> "$GITHUB_PATH"
+          echo "LIN_HOME=$HOME/.lin" >> "$GITHUB_ENV"
 
       - name: Install Lin (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $env:LIN_NO_MODIFY_PATH = "1"
+          $env:LIN_VERSION = "${{ env.LIN_VERSION }}"
           irm https://linlang-dev.github.io/lin/install.ps1 | iex
           "$HOME\.lin\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "LIN_HOME=$HOME\.lin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Verify Lin version
         run: lin --version
 
       - name: Fetch dependencies
-        run: lin fetch .
+        run: lin fetch --locked .
 
       - name: Format check
         run: lin fmt --check .
 
       - name: Static check
-        run: lin check --deny-warnings .
+        run: lin check --deny-warnings --include-tests .
+
+      - name: Cross-target check (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          lin check --deny-warnings --target x86_64-linux .
+          lin check --deny-warnings --target x86_64-windows .
+          lin check --deny-warnings --target wasm32-wasi .
 
       - name: Run tests
         run: lin test --no-cache -v .
@@ -58,10 +75,36 @@ jobs:
         if: runner.os == 'Linux'
         run: lin test --no-cache --race -v .
 
+      - name: Safety annotation scan
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          missing = []
+          for p in sorted(pathlib.Path("src").rglob("*.lin")):
+              lines = p.read_text(encoding="utf-8").splitlines()
+              for i, line in enumerate(lines):
+                  s = line.strip()
+                  if s.startswith("//"):
+                      continue
+                  if re.search(r"\bunsafe\b", s):
+                      ctx = "\n".join(lines[max(0, i - 3):i + 1])
+                      if "SAFETY:" not in ctx:
+                          missing.append(f"{p}:{i + 1}: {s}")
+          if missing:
+              print("ERROR: unsafe usage missing // SAFETY: comment:")
+              for m in missing:
+                  print(" ", m)
+              sys.exit(1)
+          print("All unsafe usages annotated with // SAFETY:.")
+          PY
+
   macos-manual:
     name: Check (macos-latest, manual)
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v4
@@ -69,20 +112,21 @@ jobs:
       - name: Install Lin (Unix)
         shell: bash
         run: |
-          LIN_NO_MODIFY_PATH=1 curl -fsSL https://linlang-dev.github.io/lin/install.sh | sh
+          LIN_NO_MODIFY_PATH=1 LIN_VERSION="$LIN_VERSION" curl -fsSL https://linlang-dev.github.io/lin/install.sh | sh
           echo "$HOME/.lin/bin" >> "$GITHUB_PATH"
+          echo "LIN_HOME=$HOME/.lin" >> "$GITHUB_ENV"
 
       - name: Verify Lin version
         run: lin --version
 
       - name: Fetch dependencies
-        run: lin fetch .
+        run: lin fetch --locked .
 
       - name: Format check
         run: lin fmt --check .
 
       - name: Static check
-        run: lin check --deny-warnings .
+        run: lin check --deny-warnings --include-tests .
 
       - name: Run tests
         run: lin test --no-cache -v .

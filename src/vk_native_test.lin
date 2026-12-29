@@ -26,9 +26,13 @@ fun TestVulkan13ExtendedReprCStructLayouts(t: ^testing.Test) {
 fun TestNativeVulkan13FullChainAndParentChildTeardown(t: ^testing.Test) {
 	let vkLibPath = match os.LookupEnv("LIN_VULKAN_LIB") {
 		.Some(p) => p
-		.None => return
+		.None => {
+			t.Skip("LIN_VULKAN_LIB not set")
+			return
+		}
 	}
 	if vkLibPath.Len() == 0 {
+		t.Skip("LIN_VULKAN_LIB is empty")
 		return
 	}
 
@@ -212,12 +216,14 @@ fun TestNativeVulkan13FullChainAndParentChildTeardown(t: ^testing.Test) {
 		}
 	}
 	let bytes = mappedPtr as *U8
+	// SAFETY: mappedPtr points to at least 256 bytes of host-visible mapped Vulkan memory.
 	unsafe {
 		bytes[0] = 0xDEu8
 		bytes[1] = 0xADu8
 		bytes[2] = 0xBEu8
 		bytes[3] = 0xEFu8
 	}
+	// SAFETY: mappedPtr remains mapped until mem.Unmap() below; bytes[0..4] are in bounds.
 	t.Assert(unsafe { bytes[0] == 0xDEu8 && bytes[3] == 0xEFu8 }, "mapped memory write/readback")
 	match mem.Flush(0u64, 256u64) {
 		.Ok(_) => {}
@@ -376,7 +382,11 @@ fun TestNativeVulkan13FullChainAndParentChildTeardown(t: ^testing.Test) {
 
 	var rawCb: ?*ffi.CVoid = .Some(cb)
 	var semH: U64 = sem.Handle()
-	let submitInfo = VkSubmitInfo.New(.Some(unsafe &rawCb as *ffi.CVoid), 1u32, .Some(unsafe &semH), 1u32)
+	// SAFETY: rawCb and semH remain alive on the stack for the synchronous QueueSubmit call.
+	let cbPtr = unsafe &rawCb as *ffi.CVoid
+	// SAFETY: semH remains alive on the stack for the synchronous QueueSubmit call.
+	let semPtr = unsafe &semH
+	let submitInfo = VkSubmitInfo.New(.Some(cbPtr), 1u32, .Some(semPtr), 1u32)
 	match dev.QueueSubmit(queue, submitInfo, fence.Handle()) {
 		.Ok(_) => {}
 		.Err(err) => t.Fail("QueueSubmit failed: " + err.ToString())
