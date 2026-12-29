@@ -17,11 +17,32 @@ struct VkEntryLifecycle {
 	liveInstances: I64
 }
 
-/// Shared mutable state for one native `VkInstance` handle so value copies remain idempotent.
+/// Shared mutable state for one native `VkInstance` handle so value copies remain idempotent
+/// and native `vkDestroyInstance` is deferred while child `VkDevice` handles are still live.
 struct VkInstanceState {
 	handle: ?*ffi.CVoid
 	destroyed: Bool
+	nativeDestroyed: Bool
 	registered: Bool
+	liveDevices: I64
+	destroyFn: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
+	cache: ?^GfxSymbolCache
+	lifecycle: ^VkEntryLifecycle
+}
+
+/// Resolved instance-level Vulkan 1.3 dispatch table attached to a live `VkInstance`.
+pub struct VkInstanceDispatch {
+	pub getInstanceProcAddr: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]
+	pub destroyInstance: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
+	pub enumeratePhysicalDevices: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]
+	pub getPhysicalDeviceProperties: ?ffi.CFunc[(*ffi.CVoid, *VkPhysicalDevicePropertiesRaw) -> Unit]
+	pub getPhysicalDeviceFeatures: ?ffi.CFunc[(*ffi.CVoid, *VkPhysicalDeviceFeatures) -> Unit]
+	pub getPhysicalDeviceQueueFamilyProperties: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*VkQueueFamilyProperties) -> Unit]
+	pub getPhysicalDeviceMemoryProperties: ?ffi.CFunc[(*ffi.CVoid, *VkPhysicalDeviceMemoryProperties) -> Unit]
+	pub getPhysicalDeviceFormatProperties: ?ffi.CFunc[(*ffi.CVoid, I32, *VkFormatProperties) -> Unit]
+	pub enumerateDeviceExtensionProperties: ?ffi.CFunc[(*ffi.CVoid, ?*U8, *U32, ?*VkExtensionProperties) -> I32]
+	pub createDevice: ?ffi.CFunc[(*ffi.CVoid, *VkDeviceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
+	pub getDeviceProcAddr: ?ffi.CFunc[(*ffi.CVoid, *U8) -> ?*ffi.CVoid]
 }
 
 /// Dynamically loaded Vulkan 1.3 global entry points.
@@ -30,17 +51,20 @@ pub struct VkEntry {
 	lifecycle: ^VkEntryLifecycle
 	getInstanceProcAddr: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]
 	enumerateInstanceVersion: ?ffi.CFunc[(*U32) -> I32]
+	enumerateInstanceExtensionProperties: ?ffi.CFunc[(?*U8, *U32, ?*VkExtensionProperties) -> I32]
+	enumerateInstanceLayerProperties: ?ffi.CFunc[(*U32, ?*VkLayerProperties) -> I32]
 	createInstance: ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
 	destroyInstance: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
 	enumeratePhysicalDevices: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]
 	cache: ^GfxSymbolCache
 }
 
-/// Handle to a created `VkInstance` with resolved instance-level commands.
+/// Handle to a created `VkInstance` with resolved instance-level Vulkan 1.3 commands.
 pub struct VkInstance {
 	state: ^VkInstanceState
 	destroyFn: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
 	enumeratePhysicalDevicesFn: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]
+	dispatch: ^VkInstanceDispatch
 	cache: ?^GfxSymbolCache
 	lifecycle: ^VkEntryLifecycle
 }
@@ -84,6 +108,34 @@ fun MaybeUnloadVkEntry(lifecycle: ^VkEntryLifecycle) {
 	}
 }
 
+fun MaybeDestroyNativeVkInstance(state: ^VkInstanceState) {
+	if !state.destroyed || state.liveDevices > 0 || state.nativeDestroyed {
+		return
+	}
+	state.nativeDestroyed = true
+	let instOpt = state.handle
+	state.handle = .None
+	if let .Some(inst) = instOpt {
+		if !state.lifecycle.unloaded {
+			if let .Some(fnPtr) = state.destroyFn {
+				// SAFETY: `!lifecycle.unloaded` ensures the library is loaded and `nativeDestroyed` ensures single destruction.
+				unsafe fnPtr(.Some(inst), .None)
+			}
+		}
+		if let .Some(c) = state.cache {
+			c.RemovePrefix(VulkanInstanceCachePrefix(inst))
+		}
+	}
+	state.destroyFn = .None
+	if state.registered {
+		state.registered = false
+		if state.lifecycle.liveInstances > 0 {
+			state.lifecycle.liveInstances -= 1
+		}
+		MaybeUnloadVkEntry(state.lifecycle)
+	}
+}
+
 fun LookupVkProc(
 	getProc: ffi.CFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid],
 	instance: ?*ffi.CVoid,
@@ -114,15 +166,12 @@ fun TryOpenVkEntry(cand: String) -> VkEntry ! GfxError {
 		.Ok(h) => h
 		.Err(err) => return .Err(GfxError.LibraryNotFound(err.ToString()))
 	}
-	var committed = false
-	defer {
-		if !committed {
-			dynload.Close(handle)
-		}
-	}
 	let sGetProc = match dynload.Sym(handle, "vkGetInstanceProcAddr") {
 		.Ok(s) => s
-		.Err(_) => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetInstanceProcAddr"))
+		.Err(_) => {
+			dynload.Close(handle)
+			return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetInstanceProcAddr"))
+		}
 	}
 	let getProc = sGetProc.AsFunc[(?*ffi.CVoid, *U8) -> ?*ffi.CVoid]()
 
@@ -131,7 +180,10 @@ fun TryOpenVkEntry(cand: String) -> VkEntry ! GfxError {
 		.Some(p) => p as ffi.CFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]
 		.None => match ResolveOptionalVkSym(handle, "vkCreateInstance") {
 			.Some(s2) => s2.AsFunc[(*VkInstanceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32]()
-			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateInstance"))
+			.None => {
+				dynload.Close(handle)
+				return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateInstance"))
+			}
 		}
 	}
 
@@ -140,6 +192,20 @@ fun TryOpenVkEntry(cand: String) -> VkEntry ! GfxError {
 		optEnumVer = .Some(p as ffi.CFunc[(*U32) -> I32])
 	} else if let .Some(s2) = ResolveOptionalVkSym(handle, "vkEnumerateInstanceVersion") {
 		optEnumVer = .Some(s2.AsFunc[(*U32) -> I32]())
+	}
+
+	var optEnumExt: ?ffi.CFunc[(?*U8, *U32, ?*VkExtensionProperties) -> I32] = .None
+	if let .Some(p) = LookupVkProc(getProc, .None, "vkEnumerateInstanceExtensionProperties") {
+		optEnumExt = .Some(p as ffi.CFunc[(?*U8, *U32, ?*VkExtensionProperties) -> I32])
+	} else if let .Some(s2) = ResolveOptionalVkSym(handle, "vkEnumerateInstanceExtensionProperties") {
+		optEnumExt = .Some(s2.AsFunc[(?*U8, *U32, ?*VkExtensionProperties) -> I32]())
+	}
+
+	var optEnumLayer: ?ffi.CFunc[(*U32, ?*VkLayerProperties) -> I32] = .None
+	if let .Some(p) = LookupVkProc(getProc, .None, "vkEnumerateInstanceLayerProperties") {
+		optEnumLayer = .Some(p as ffi.CFunc[(*U32, ?*VkLayerProperties) -> I32])
+	} else if let .Some(s2) = ResolveOptionalVkSym(handle, "vkEnumerateInstanceLayerProperties") {
+		optEnumLayer = .Some(s2.AsFunc[(*U32, ?*VkLayerProperties) -> I32]())
 	}
 
 	var optDestroy: ?ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit] = .None
@@ -152,12 +218,13 @@ fun TryOpenVkEntry(cand: String) -> VkEntry ! GfxError {
 		optEnumDevs = .Some(s.AsFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32]())
 	}
 
-	committed = true
 	.Ok(VkEntry{
 		libraryPath: cand
 		lifecycle: NewVkEntryLifecycle(.Some(handle))
 		getInstanceProcAddr: getProc
 		enumerateInstanceVersion: optEnumVer
+		enumerateInstanceExtensionProperties: optEnumExt
+		enumerateInstanceLayerProperties: optEnumLayer
 		createInstance: createFn
 		destroyInstance: optDestroy
 		enumeratePhysicalDevices: optEnumDevs
@@ -227,6 +294,8 @@ def VkEntry {
 				lifecycle: NewVkEntryLifecycle(.None)
 				getInstanceProcAddr: cb
 				enumerateInstanceVersion: .None
+				enumerateInstanceExtensionProperties: .None
+				enumerateInstanceLayerProperties: .None
 				createInstance: ffi.CFunc.Of(UnsupportedVkCreateInstance)
 				destroyInstance: .None
 				enumeratePhysicalDevices: .None
@@ -297,6 +366,88 @@ def VkEntry {
 		}
 	}
 
+	/// Queries available Vulkan instance extensions via `vkEnumerateInstanceExtensionProperties`.
+	pub fun EnumerateInstanceExtensions(self) -> List[String] ! GfxError {
+		if self.lifecycle.entryClosed {
+			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
+		}
+		let fnPtr = match self.enumerateInstanceExtensionProperties {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkEnumerateInstanceExtensionProperties"))
+		}
+		var count: U32 = 0u32
+		// SAFETY: fnPtr matches vkEnumerateInstanceExtensionProperties; &count is a valid U32 slot.
+		let r1 = unsafe fnPtr(.None, &count, .None)
+		if !VkIsSuccess(r1) {
+			return .Err(GfxError.VulkanError(r1, "vkEnumerateInstanceExtensionProperties(count) failed: " + VkResultToString(r1)))
+		}
+		let out: List[String] = []
+		if count == 0u32 {
+			return .Ok(out)
+		}
+		let props = List[VkExtensionProperties].WithCapacity(count as I64)
+		var i: I64 = 0
+		for i < count as I64 {
+			props.Push(VkExtensionProperties{})
+			i += 1
+		}
+		var r2: I32 = VK_SUCCESS
+		fixed (props) {
+			// SAFETY: props is pinned with `count` VkExtensionProperties elements.
+			r2 = unsafe fnPtr(.None, &count, .Some(props.AsPtr()))
+		}
+		if !VkIsSuccess(r2) {
+			return .Err(GfxError.VulkanError(r2, "vkEnumerateInstanceExtensionProperties(list) failed: " + VkResultToString(r2)))
+		}
+		i = 0
+		for i < count as I64 && i < props.Len() {
+			out.Push(VkFixedCString(props[i].extensionName.AsSlice()))
+			i += 1
+		}
+		.Ok(out)
+	}
+
+	/// Queries available Vulkan instance layers via `vkEnumerateInstanceLayerProperties`.
+	pub fun EnumerateInstanceLayers(self) -> List[String] ! GfxError {
+		if self.lifecycle.entryClosed {
+			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
+		}
+		let fnPtr = match self.enumerateInstanceLayerProperties {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkEnumerateInstanceLayerProperties"))
+		}
+		var count: U32 = 0u32
+		// SAFETY: fnPtr matches vkEnumerateInstanceLayerProperties; &count is a valid U32 slot.
+		let r1 = unsafe fnPtr(&count, .None)
+		if !VkIsSuccess(r1) {
+			return .Err(GfxError.VulkanError(r1, "vkEnumerateInstanceLayerProperties(count) failed: " + VkResultToString(r1)))
+		}
+		let out: List[String] = []
+		if count == 0u32 {
+			return .Ok(out)
+		}
+		let props = List[VkLayerProperties].WithCapacity(count as I64)
+		var i: I64 = 0
+		for i < count as I64 {
+			props.Push(VkLayerProperties{})
+			i += 1
+		}
+		var r2: I32 = VK_SUCCESS
+		fixed (props) {
+			// SAFETY: props is pinned with `count` VkLayerProperties elements.
+			r2 = unsafe fnPtr(&count, .Some(props.AsPtr()))
+		}
+		if !VkIsSuccess(r2) {
+			return .Err(GfxError.VulkanError(r2, "vkEnumerateInstanceLayerProperties(list) failed: " + VkResultToString(r2)))
+		}
+		i = 0
+		for i < count as I64 && i < props.Len() {
+			out.Push(VkFixedCString(props[i].layerName.AsSlice()))
+			i += 1
+		}
+		.Ok(out)
+	}
+
 	/// Calls `vkCreateInstance` with `info` and returns a managed `VkInstance` wrapper.
 	pub fun CreateInstance(self, info: VkInstanceCreateInfo) -> VkInstance ! GfxError {
 		if self.lifecycle.entryClosed {
@@ -323,12 +474,68 @@ def VkEntry {
 		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkEnumeratePhysicalDevices") {
 			enumDevFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *U32, ?*ffi.CVoid) -> I32])
 		}
+		var pdPropsFn: ?ffi.CFunc[(*ffi.CVoid, *VkPhysicalDevicePropertiesRaw) -> Unit] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkGetPhysicalDeviceProperties") {
+			pdPropsFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkPhysicalDevicePropertiesRaw) -> Unit])
+		}
+		var pdFeatsFn: ?ffi.CFunc[(*ffi.CVoid, *VkPhysicalDeviceFeatures) -> Unit] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkGetPhysicalDeviceFeatures") {
+			pdFeatsFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkPhysicalDeviceFeatures) -> Unit])
+		}
+		var pdQueueFn: ?ffi.CFunc[(*ffi.CVoid, *U32, ?*VkQueueFamilyProperties) -> Unit] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkGetPhysicalDeviceQueueFamilyProperties") {
+			pdQueueFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *U32, ?*VkQueueFamilyProperties) -> Unit])
+		}
+		var pdMemFn: ?ffi.CFunc[(*ffi.CVoid, *VkPhysicalDeviceMemoryProperties) -> Unit] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkGetPhysicalDeviceMemoryProperties") {
+			pdMemFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkPhysicalDeviceMemoryProperties) -> Unit])
+		}
+		var pdFmtFn: ?ffi.CFunc[(*ffi.CVoid, I32, *VkFormatProperties) -> Unit] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkGetPhysicalDeviceFormatProperties") {
+			pdFmtFn = .Some(p as ffi.CFunc[(*ffi.CVoid, I32, *VkFormatProperties) -> Unit])
+		}
+		var devExtFn: ?ffi.CFunc[(*ffi.CVoid, ?*U8, *U32, ?*VkExtensionProperties) -> I32] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkEnumerateDeviceExtensionProperties") {
+			devExtFn = .Some(p as ffi.CFunc[(*ffi.CVoid, ?*U8, *U32, ?*VkExtensionProperties) -> I32])
+		}
+		var createDevFn: ?ffi.CFunc[(*ffi.CVoid, *VkDeviceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkCreateDevice") {
+			createDevFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkDeviceCreateInfo, ?*ffi.CVoid, *?*ffi.CVoid) -> I32])
+		}
+		var getDevProcFn: ?ffi.CFunc[(*ffi.CVoid, *U8) -> ?*ffi.CVoid] = .None
+		if let .Some(p) = self.GetInstanceProcAddr(.Some(instPtr), "vkGetDeviceProcAddr") {
+			getDevProcFn = .Some(p as ffi.CFunc[(*ffi.CVoid, *U8) -> ?*ffi.CVoid])
+		}
+
+		let dispatch = box VkInstanceDispatch{
+			getInstanceProcAddr: self.getInstanceProcAddr
+			destroyInstance: destroyFn
+			enumeratePhysicalDevices: enumDevFn
+			getPhysicalDeviceProperties: pdPropsFn
+			getPhysicalDeviceFeatures: pdFeatsFn
+			getPhysicalDeviceQueueFamilyProperties: pdQueueFn
+			getPhysicalDeviceMemoryProperties: pdMemFn
+			getPhysicalDeviceFormatProperties: pdFmtFn
+			enumerateDeviceExtensionProperties: devExtFn
+			createDevice: createDevFn
+			getDeviceProcAddr: getDevProcFn
+		}
 
 		self.lifecycle.liveInstances += 1
 		.Ok(VkInstance{
-			state: box VkInstanceState{ handle: .Some(instPtr); destroyed: false; registered: true }
+			state: box VkInstanceState{
+				handle: .Some(instPtr)
+				destroyed: false
+				nativeDestroyed: false
+				registered: true
+				liveDevices: 0
+				destroyFn: destroyFn
+				cache: .Some(self.cache)
+				lifecycle: self.lifecycle
+			}
 			destroyFn: destroyFn
 			enumeratePhysicalDevicesFn: enumDevFn
+			dispatch: dispatch
 			cache: .Some(self.cache)
 			lifecycle: self.lifecycle
 		})
@@ -414,10 +621,23 @@ def VkEntry {
 		self.destroyInstance = .None
 		self.enumeratePhysicalDevices = .None
 		self.enumerateInstanceVersion = .None
+		self.enumerateInstanceExtensionProperties = .None
+		self.enumerateInstanceLayerProperties = .None
 		self.createInstance = ffi.CFunc.Of(UnsupportedVkCreateInstance)
 		self.getInstanceProcAddr = ffi.CFunc.Of(NullVkGetInstanceProcAddr)
 		MaybeUnloadVkEntry(self.lifecycle)
 	}
+}
+
+fun VkFixedCString(bytes: Slice[U8]) -> String {
+	var n: I64 = 0
+	for n < bytes.Len() {
+		if bytes[n] == 0u8 {
+			break
+		}
+		n += 1
+	}
+	String.FromBytes(bytes[0..n])
 }
 
 fun EnumeratePhysicalDevicesWithFn(
@@ -494,40 +714,219 @@ def VkInstance {
 		EnumeratePhysicalDevicesWithFn(fnPtr, inst)
 	}
 
+	/// Returns the number of live child `VkDevice` handles created from this instance.
+	pub fun LiveDeviceCount(self) -> I64 {
+		self.state.liveDevices
+	}
+
+	/// Looks up an instance-level command via `vkGetInstanceProcAddr` for this instance.
+	pub fun GetInstanceProcAddr(self, name: String) -> ?*ffi.CVoid {
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .None
+		}
+		let inst = match self.state.handle {
+			.Some(p) => p
+			.None => return .None
+		}
+		LookupVkProc(self.dispatch.getInstanceProcAddr, .Some(inst), name)
+	}
+
+	/// Queries physical device properties via `vkGetPhysicalDeviceProperties`.
+	pub fun GetPhysicalDeviceProperties(self, physDev: *ffi.CVoid) -> VkPhysicalDeviceSummary ! GfxError {
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkInstance or VkEntry is not active"))
+		}
+		let fnPtr = match self.dispatch.getPhysicalDeviceProperties {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetPhysicalDeviceProperties"))
+		}
+		var raw = VkPhysicalDevicePropertiesRaw{}
+		// SAFETY: fnPtr matches vkGetPhysicalDeviceProperties; raw is >= 824 bytes and 8-byte aligned.
+		unsafe fnPtr(physDev, &raw)
+		.Ok(VkPhysicalDeviceSummary{
+			apiVersion: raw.apiVersion
+			driverVersion: raw.driverVersion
+			vendorID: raw.vendorID
+			deviceID: raw.deviceID
+			deviceType: raw.deviceType
+			deviceName: VkFixedCString(raw.deviceName.AsSlice())
+		})
+	}
+
+	/// Queries physical device features via `vkGetPhysicalDeviceFeatures`.
+	pub fun GetPhysicalDeviceFeatures(self, physDev: *ffi.CVoid) -> VkPhysicalDeviceFeatures ! GfxError {
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkInstance or VkEntry is not active"))
+		}
+		let fnPtr = match self.dispatch.getPhysicalDeviceFeatures {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetPhysicalDeviceFeatures"))
+		}
+		var feats = VkPhysicalDeviceFeatures{}
+		// SAFETY: fnPtr matches vkGetPhysicalDeviceFeatures; feats is 55 U32 flags.
+		unsafe fnPtr(physDev, &feats)
+		.Ok(feats)
+	}
+
+	/// Queries queue family properties via `vkGetPhysicalDeviceQueueFamilyProperties`.
+	pub fun GetPhysicalDeviceQueueFamilyProperties(
+		self,
+		physDev: *ffi.CVoid,
+	) -> List[VkQueueFamilyProperties] ! GfxError {
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkInstance or VkEntry is not active"))
+		}
+		let fnPtr = match self.dispatch.getPhysicalDeviceQueueFamilyProperties {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetPhysicalDeviceQueueFamilyProperties"))
+		}
+		var count: U32 = 0u32
+		// SAFETY: count query with NULL output pointer.
+		unsafe fnPtr(physDev, &count, .None)
+		let out: List[VkQueueFamilyProperties] = []
+		if count == 0u32 {
+			return .Ok(out)
+		}
+		var i: I64 = 0
+		for i < count as I64 {
+			out.Push(VkQueueFamilyProperties{})
+			i += 1
+		}
+		fixed (out) {
+			// SAFETY: out is pinned with `count` VkQueueFamilyProperties slots.
+			unsafe fnPtr(physDev, &count, .Some(out.AsPtr()))
+		}
+		.Ok(out)
+	}
+
+	/// Queries physical device memory properties via `vkGetPhysicalDeviceMemoryProperties`.
+	pub fun GetPhysicalDeviceMemoryProperties(
+		self,
+		physDev: *ffi.CVoid,
+	) -> VkPhysicalDeviceMemoryProperties ! GfxError {
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkInstance or VkEntry is not active"))
+		}
+		let fnPtr = match self.dispatch.getPhysicalDeviceMemoryProperties {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetPhysicalDeviceMemoryProperties"))
+		}
+		var mem = VkPhysicalDeviceMemoryProperties{}
+		// SAFETY: fnPtr matches vkGetPhysicalDeviceMemoryProperties; mem is a valid stack struct.
+		unsafe fnPtr(physDev, &mem)
+		.Ok(mem)
+	}
+
+	/// Queries format capabilities via `vkGetPhysicalDeviceFormatProperties`.
+	pub fun GetPhysicalDeviceFormatProperties(self, physDev: *ffi.CVoid, format: I32) -> VkFormatProperties ! GfxError {
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkInstance or VkEntry is not active"))
+		}
+		let fnPtr = match self.dispatch.getPhysicalDeviceFormatProperties {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetPhysicalDeviceFormatProperties"))
+		}
+		var fmt = VkFormatProperties{}
+		// SAFETY: fnPtr matches vkGetPhysicalDeviceFormatProperties; fmt is a valid stack struct.
+		unsafe fnPtr(physDev, format, &fmt)
+		.Ok(fmt)
+	}
+
+	/// Queries available device extensions via `vkEnumerateDeviceExtensionProperties`.
+	pub fun EnumerateDeviceExtensions(self, physDev: *ffi.CVoid) -> List[String] ! GfxError {
+		if self.state.destroyed || self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkInstance or VkEntry is not active"))
+		}
+		let fnPtr = match self.dispatch.enumerateDeviceExtensionProperties {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkEnumerateDeviceExtensionProperties"))
+		}
+		var count: U32 = 0u32
+		// SAFETY: count query with NULL layer and NULL properties buffer.
+		let r1 = unsafe fnPtr(physDev, .None, &count, .None)
+		if !VkIsSuccess(r1) {
+			return .Err(GfxError.VulkanError(r1, "vkEnumerateDeviceExtensionProperties(count) failed: " + VkResultToString(r1)))
+		}
+		let out: List[String] = []
+		if count == 0u32 {
+			return .Ok(out)
+		}
+		let props = List[VkExtensionProperties].WithCapacity(count as I64)
+		var i: I64 = 0
+		for i < count as I64 {
+			props.Push(VkExtensionProperties{})
+			i += 1
+		}
+		var r2: I32 = VK_SUCCESS
+		fixed (props) {
+			// SAFETY: props is pinned with `count` VkExtensionProperties elements.
+			r2 = unsafe fnPtr(physDev, .None, &count, .Some(props.AsPtr()))
+		}
+		if !VkIsSuccess(r2) {
+			return .Err(GfxError.VulkanError(r2, "vkEnumerateDeviceExtensionProperties(list) failed: " + VkResultToString(r2)))
+		}
+		i = 0
+		for i < count as I64 && i < props.Len() {
+			out.Push(VkFixedCString(props[i].extensionName.AsSlice()))
+			i += 1
+		}
+		.Ok(out)
+	}
+
+	/// Creates a logical `VkDevice` with one queue from `queueFamilyIndex` and resolves all Vulkan 1.3 device commands.
+	pub fun CreateDevice(self, physDev: *ffi.CVoid, queueFamilyIndex: U32) -> VkDevice ! GfxError {
+		var prio: F32 = 1.0 as F32
+		var qInfo = VkDeviceQueueCreateInfo{
+			queueFamilyIndex: queueFamilyIndex
+			queueCount: 1u32
+			pQueuePriorities: .Some(unsafe &prio)
+		}
+		let dInfo = VkDeviceCreateInfo{ queueCreateInfoCount: 1u32; pQueueCreateInfos: .Some(unsafe &qInfo) }
+		self.CreateDeviceWithInfo(physDev, dInfo)
+	}
+
+	/// Creates a logical `VkDevice` using an explicit `VkDeviceCreateInfo` descriptor.
+	pub fun CreateDeviceWithInfo(self, physDev: *ffi.CVoid, info: VkDeviceCreateInfo) -> VkDevice ! GfxError {
+		if self.state.destroyed {
+			return .Err(GfxError.InvalidArgument("VkInstance has been destroyed"))
+		}
+		if self.lifecycle.entryClosed || self.lifecycle.unloaded {
+			return .Err(GfxError.InvalidArgument("VkEntry has been closed"))
+		}
+		let fnCreate = match self.dispatch.createDevice {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateDevice"))
+		}
+		var localInfo = info
+		var rawDev: ?*ffi.CVoid = .None
+		// SAFETY: fnCreate matches vkCreateDevice; &localInfo and &rawDev are valid stack slots.
+		let res = unsafe fnCreate(physDev, &localInfo, .None, &rawDev)
+		if !VkIsSuccess(res) {
+			return .Err(GfxError.VulkanError(res, "vkCreateDevice failed: " + VkResultToString(res)))
+		}
+		let devPtr = match rawDev {
+			.Some(p) => p
+			.None => return .Err(GfxError.VulkanError(VK_ERROR_INITIALIZATION_FAILED, "vkCreateDevice returned null handle"))
+		}
+		let instPtr = self.state.handle
+		let devDispatch = ResolveVkDeviceDispatch(self.dispatch, instPtr, devPtr)
+		self.state.liveDevices += 1
+		.Ok(NewManagedVkDevice(devPtr, devDispatch, self.state))
+	}
+
 	/// Destroys this `VkInstance` via `vkDestroyInstance`.
 	///
-	/// Idempotent and safe with respect to value copies: the underlying handle and destroyed
-	/// state are shared, so only the first `Destroy` invokes the native destroy function.
-	/// If the owning `VkEntry` was closed first, its loader stays alive until this call so the
-	/// stored destroy pointer remains valid; if the lifecycle was already unloaded, the native
-	/// call is skipped as a safe no-op. After `Destroy`, `Handle` returns `.None` and
-	/// `EnumeratePhysicalDevices` returns `GfxError.InvalidArgument`.
+	/// Idempotent and safe with respect to value copies and child `VkDevice` handles:
+	/// if child devices are still live, native `vkDestroyInstance` is deferred until the last
+	/// `VkDevice` finishes destroying; if the owning `VkEntry` was closed first, its loader stays
+	/// alive until native destruction completes.
 	pub fun Destroy(var self) {
 		if self.state.destroyed {
 			return
 		}
-		let instOpt = self.state.handle
-		if let .Some(inst) = instOpt {
-			if !self.lifecycle.unloaded {
-				if let .Some(fnPtr) = self.destroyFn {
-					// SAFETY: `!lifecycle.unloaded` ensures the library is still loaded and `state.destroyed == false` ensures single destruction.
-					unsafe fnPtr(.Some(inst), .None)
-				}
-			}
-			if let .Some(c) = self.cache {
-				c.RemovePrefix(VulkanInstanceCachePrefix(inst))
-			}
-		}
-		self.state.handle = .None
 		self.state.destroyed = true
 		self.destroyFn = .None
 		self.enumeratePhysicalDevicesFn = .None
-		if self.state.registered {
-			self.state.registered = false
-			if self.lifecycle.liveInstances > 0 {
-				self.lifecycle.liveInstances -= 1
-			}
-			MaybeUnloadVkEntry(self.lifecycle)
-		}
+		MaybeDestroyNativeVkInstance(self.state)
 	}
 }

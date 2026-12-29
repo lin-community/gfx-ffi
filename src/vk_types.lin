@@ -236,3 +236,352 @@ def VkSubmitInfo {
 		}
 	}
 }
+
+// --- Vulkan 1.3 Physical Device, Device, Memory, Command, Resource & Sync Structs ---
+
+/// C ABI layout matching `VkQueueFamilyProperties`.
+@ReprC
+pub struct VkQueueFamilyProperties {
+	pub queueFlags: U32 = 0u32
+	pub queueCount: U32 = 0u32
+	pub timestampValidBits: U32 = 0u32
+	pub minImageTransferGranularity: VkExtent3D = VkExtent3D{}
+}
+
+/// C ABI layout matching `VkFormatProperties`.
+@ReprC
+pub struct VkFormatProperties {
+	pub linearTilingFeatures: U32 = 0u32
+	pub optimalTilingFeatures: U32 = 0u32
+	pub bufferFeatures: U32 = 0u32
+}
+
+/// C ABI layout matching `VkMemoryType`.
+@ReprC
+pub struct VkMemoryType {
+	pub propertyFlags: U32 = 0u32
+	pub heapIndex: U32 = 0u32
+}
+
+/// C ABI layout matching `VkMemoryHeap`.
+@ReprC
+pub struct VkMemoryHeap {
+	pub size: U64 = 0u64
+	pub flags: U32 = 0u32
+	pub _pad: U32 = 0u32
+}
+
+/// C ABI layout matching `VkPhysicalDeviceMemoryProperties`.
+@ReprC
+pub struct VkPhysicalDeviceMemoryProperties {
+	pub memoryTypeCount: U32 = 0u32
+	pub memoryTypes: Array[VkMemoryType, 32] = Array.Zero()
+	pub memoryHeapCount: U32 = 0u32
+	pub memoryHeaps: Array[VkMemoryHeap, 16] = Array.Zero()
+}
+
+/// C ABI layout matching `VkPhysicalDeviceFeatures` (55 `VkBool32` fields = 220 bytes).
+@ReprC
+pub struct VkPhysicalDeviceFeatures {
+	pub flags: Array[U32, 55] = Array.Zero()
+}
+
+/// Raw ABI buffer large enough for `VkPhysicalDeviceProperties` (824 bytes, 8-byte aligned).
+@ReprC
+pub struct VkPhysicalDevicePropertiesRaw {
+	pub apiVersion: U32 = 0u32
+	pub driverVersion: U32 = 0u32
+	pub vendorID: U32 = 0u32
+	pub deviceID: U32 = 0u32
+	pub deviceType: U32 = 0u32
+	pub deviceName: Array[U8, 256] = Array.Zero()
+	pub pipelineCacheUUID: Array[U8, 16] = Array.Zero()
+	pub limitsAndSparse: Array[U64, 72] = Array.Zero()
+}
+
+/// High-level summary extracted from `VkPhysicalDeviceProperties`.
+pub struct VkPhysicalDeviceSummary {
+	pub apiVersion: U32
+	pub driverVersion: U32
+	pub vendorID: U32
+	pub deviceID: U32
+	pub deviceType: U32
+	pub deviceName: String
+}
+
+/// C ABI layout matching `VkExtensionProperties`.
+@ReprC
+pub struct VkExtensionProperties {
+	pub extensionName: Array[U8, 256] = Array.Zero()
+	pub specVersion: U32 = 0u32
+}
+
+/// C ABI layout matching `VkLayerProperties`.
+@ReprC
+pub struct VkLayerProperties {
+	pub layerName: Array[U8, 256] = Array.Zero()
+	pub specVersion: U32 = 0u32
+	pub implementationVersion: U32 = 0u32
+	pub description: Array[U8, 256] = Array.Zero()
+}
+
+/// C ABI layout matching `VkDeviceQueueCreateInfo`.
+@ReprC
+pub struct VkDeviceQueueCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub queueFamilyIndex: U32 = 0u32
+	pub queueCount: U32 = 1u32
+	pub pQueuePriorities: ?*F32 = .None
+}
+
+/// C ABI layout matching `VkDeviceCreateInfo`.
+@ReprC
+pub struct VkDeviceCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub queueCreateInfoCount: U32 = 0u32
+	pub pQueueCreateInfos: ?*VkDeviceQueueCreateInfo = .None
+	pub enabledLayerCount: U32 = 0u32
+	pub ppEnabledLayerNames: ?*ffi.CVoid = .None
+	pub enabledExtensionCount: U32 = 0u32
+	pub ppEnabledExtensionNames: ?*ffi.CVoid = .None
+	pub pEnabledFeatures: ?*VkPhysicalDeviceFeatures = .None
+}
+
+/// C ABI layout matching `VkCommandPoolCreateInfo`.
+@ReprC
+pub struct VkCommandPoolCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub queueFamilyIndex: U32 = 0u32
+}
+
+/// C ABI layout matching `VkCommandBufferAllocateInfo`.
+@ReprC
+pub struct VkCommandBufferAllocateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub commandPool: U64 = 0u64
+	pub level: U32 = VK_COMMAND_BUFFER_LEVEL_PRIMARY
+	pub commandBufferCount: U32 = 1u32
+}
+
+/// C ABI layout matching `VkCommandBufferBeginInfo`.
+@ReprC
+pub struct VkCommandBufferBeginInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub pInheritanceInfo: ?*ffi.CVoid = .None
+}
+
+/// C ABI layout matching `VkMemoryRequirements`.
+@ReprC
+pub struct VkMemoryRequirements {
+	pub size: U64 = 0u64
+	pub alignment: U64 = 0u64
+	pub memoryTypeBits: U32 = 0u32
+}
+
+/// C ABI layout matching `VkMemoryAllocateInfo`.
+@ReprC
+pub struct VkMemoryAllocateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub allocationSize: U64 = 0u64
+	pub memoryTypeIndex: U32 = 0u32
+}
+
+/// C ABI layout matching `VkMappedMemoryRange`.
+@ReprC
+pub struct VkMappedMemoryRange {
+	pub sType: U32 = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE
+	pub pNext: ?*ffi.CVoid = .None
+	pub memory: U64 = 0u64
+	pub offset: U64 = 0u64
+	pub size: U64 = VK_WHOLE_SIZE
+}
+
+/// C ABI layout matching `VkBufferCopy`.
+@ReprC
+pub struct VkBufferCopy {
+	pub srcOffset: U64 = 0u64
+	pub dstOffset: U64 = 0u64
+	pub size: U64 = 0u64
+}
+
+/// C ABI layout matching `VkImageCreateInfo`.
+@ReprC
+pub struct VkImageCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub imageType: U32 = VK_IMAGE_TYPE_2D
+	pub format: I32 = VK_FORMAT_R8G8B8A8_UNORM
+	pub extent: VkExtent3D = VkExtent3D{}
+	pub mipLevels: U32 = 1u32
+	pub arrayLayers: U32 = 1u32
+	pub samples: U32 = VK_SAMPLE_COUNT_1_BIT
+	pub tiling: U32 = VK_IMAGE_TILING_OPTIMAL
+	pub usage: U32 = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+	pub sharingMode: U32 = VK_SHARING_MODE_EXCLUSIVE
+	pub queueFamilyIndexCount: U32 = 0u32
+	pub pQueueFamilyIndices: ?*U32 = .None
+	pub initialLayout: U32 = VK_IMAGE_LAYOUT_UNDEFINED
+}
+
+/// C ABI layout matching `VkComponentMapping`.
+@ReprC
+pub struct VkComponentMapping {
+	pub r: U32 = 0u32
+	pub g: U32 = 0u32
+	pub b: U32 = 0u32
+	pub a: U32 = 0u32
+}
+
+/// C ABI layout matching `VkImageSubresourceRange`.
+@ReprC
+pub struct VkImageSubresourceRange {
+	pub aspectMask: U32 = VK_IMAGE_ASPECT_COLOR_BIT
+	pub baseMipLevel: U32 = 0u32
+	pub levelCount: U32 = 1u32
+	pub baseArrayLayer: U32 = 0u32
+	pub layerCount: U32 = 1u32
+}
+
+/// C ABI layout matching `VkImageViewCreateInfo`.
+@ReprC
+pub struct VkImageViewCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub image: U64 = 0u64
+	pub viewType: U32 = VK_IMAGE_VIEW_TYPE_2D
+	pub format: I32 = VK_FORMAT_R8G8B8A8_UNORM
+	pub components: VkComponentMapping = VkComponentMapping{}
+	pub subresourceRange: VkImageSubresourceRange = VkImageSubresourceRange{}
+}
+
+/// C ABI layout matching `VkShaderModuleCreateInfo`.
+@ReprC
+pub struct VkShaderModuleCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub codeSize: USize = 0usize
+	pub pCode: ?*U32 = .None
+}
+
+/// C ABI layout matching `VkPipelineLayoutCreateInfo`.
+@ReprC
+pub struct VkPipelineLayoutCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub setLayoutCount: U32 = 0u32
+	pub pSetLayouts: ?*U64 = .None
+	pub pushConstantRangeCount: U32 = 0u32
+	pub pPushConstantRanges: ?*ffi.CVoid = .None
+}
+
+/// C ABI layout matching `VkRenderPassCreateInfo`.
+@ReprC
+pub struct VkRenderPassCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub attachmentCount: U32 = 0u32
+	pub pAttachments: ?*ffi.CVoid = .None
+	pub subpassCount: U32 = 0u32
+	pub pSubpasses: ?*ffi.CVoid = .None
+	pub dependencyCount: U32 = 0u32
+	pub pDependencies: ?*ffi.CVoid = .None
+}
+
+/// C ABI layout matching `VkRenderPassBeginInfo`.
+@ReprC
+pub struct VkRenderPassBeginInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub renderPass: U64 = 0u64
+	pub framebuffer: U64 = 0u64
+	pub renderArea: VkRect2D = VkRect2D{}
+	pub clearValueCount: U32 = 0u32
+	pub pClearValues: ?*VkClearColorValue = .None
+}
+
+/// C ABI layout matching `VkFramebufferCreateInfo`.
+@ReprC
+pub struct VkFramebufferCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub renderPass: U64 = 0u64
+	pub attachmentCount: U32 = 0u32
+	pub pAttachments: ?*U64 = .None
+	pub width: U32 = 0u32
+	pub height: U32 = 0u32
+	pub layers: U32 = 1u32
+}
+
+/// C ABI layout matching `VkFenceCreateInfo`.
+@ReprC
+pub struct VkFenceCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+}
+
+/// C ABI layout matching `VkSemaphoreCreateInfo`.
+@ReprC
+pub struct VkSemaphoreCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+}
+
+/// C ABI layout matching `VkGraphicsPipelineCreateInfo`.
+@ReprC
+pub struct VkGraphicsPipelineCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub stageCount: U32 = 0u32
+	pub pStages: ?*ffi.CVoid = .None
+	pub pVertexInputState: ?*ffi.CVoid = .None
+	pub pInputAssemblyState: ?*ffi.CVoid = .None
+	pub pTessellationState: ?*ffi.CVoid = .None
+	pub pViewportState: ?*ffi.CVoid = .None
+	pub pRasterizationState: ?*ffi.CVoid = .None
+	pub pMultisampleState: ?*ffi.CVoid = .None
+	pub pDepthStencilState: ?*ffi.CVoid = .None
+	pub pColorBlendState: ?*ffi.CVoid = .None
+	pub pDynamicState: ?*ffi.CVoid = .None
+	pub layout: U64 = 0u64
+	pub renderPass: U64 = 0u64
+	pub subpass: U32 = 0u32
+	pub basePipelineHandle: U64 = 0u64
+	pub basePipelineIndex: I32 = -1 as I32
+}
+
+/// C ABI layout matching `VkComputePipelineCreateInfo`.
+@ReprC
+pub struct VkComputePipelineCreateInfo {
+	pub sType: U32 = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO
+	pub pNext: ?*ffi.CVoid = .None
+	pub flags: U32 = 0u32
+	pub stageSType: U32 = 18u32
+	pub stagePNext: ?*ffi.CVoid = .None
+	pub stageFlags: U32 = 0u32
+	pub stage: U32 = VK_SHADER_STAGE_COMPUTE_BIT
+	pub stageModule: U64 = 0u64
+	pub stagePName: ?*U8 = .None
+	pub stagePSpecializationInfo: ?*ffi.CVoid = .None
+	pub layout: U64 = 0u64
+	pub basePipelineHandle: U64 = 0u64
+	pub basePipelineIndex: I32 = -1 as I32
+}

@@ -1,0 +1,1813 @@
+//! Vulkan 1.3 device-level dispatch table (60+ core symbols) and RAII managed handles
+//! (`VkDevice`, `VkCommandPool`, `VkBuffer`, `VkDeviceMemory`, `VkImage`, `VkImageView`,
+//! `VkShaderModule`, `VkPipelineLayout`, `VkRenderPass`, `VkFramebuffer`, `VkPipeline`,
+//! `VkFence`, `VkSemaphore`) with parent-child deferred teardown.
+
+import core.alloc
+import core.ffi
+import std.ffi as sffi
+
+// --- Device-Level Vulkan 1.3 Dispatch Table ---
+
+/// Resolved Vulkan 1.3 logical-device command table (populated via `vkGetDeviceProcAddr`
+/// with fallback to `vkGetInstanceProcAddr`).
+pub struct VkDeviceDispatch {
+	pub getDeviceProcAddr: ?ffi.CFunc[(*ffi.CVoid, *U8) -> ?*ffi.CVoid]
+	// Device & Queue (7)
+	pub destroyDevice: ?ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid) -> Unit]
+	pub getDeviceQueue: ?ffi.CFunc[(*ffi.CVoid, U32, U32, *?*ffi.CVoid) -> Unit]
+	pub deviceWaitIdle: ?ffi.CFunc[(*ffi.CVoid) -> I32]
+	pub queueSubmit: ?ffi.CFunc[(*ffi.CVoid, U32, ?*VkSubmitInfo, U64) -> I32]
+	pub queueWaitIdle: ?ffi.CFunc[(*ffi.CVoid) -> I32]
+	pub queueBindSparse: ?ffi.CFunc[(*ffi.CVoid, U32, ?*ffi.CVoid, U64) -> I32]
+	pub getDeviceQueue2: ?ffi.CFunc[(*ffi.CVoid, *ffi.CVoid, *?*ffi.CVoid) -> Unit]
+	// Command Pool & Command Buffer (9)
+	pub createCommandPool: ?ffi.CFunc[(*ffi.CVoid, *VkCommandPoolCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyCommandPool: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub resetCommandPool: ?ffi.CFunc[(*ffi.CVoid, U64, U32) -> I32]
+	pub trimCommandPool: ?ffi.CFunc[(*ffi.CVoid, U64, U32) -> Unit]
+	pub allocateCommandBuffers: ?ffi.CFunc[(*ffi.CVoid, *VkCommandBufferAllocateInfo, *?*ffi.CVoid) -> I32]
+	pub freeCommandBuffers: ?ffi.CFunc[(*ffi.CVoid, U64, U32, *?*ffi.CVoid) -> Unit]
+	pub beginCommandBuffer: ?ffi.CFunc[(*ffi.CVoid, *VkCommandBufferBeginInfo) -> I32]
+	pub endCommandBuffer: ?ffi.CFunc[(*ffi.CVoid) -> I32]
+	pub resetCommandBuffer: ?ffi.CFunc[(*ffi.CVoid, U32) -> I32]
+	// Buffer & Device Memory (10)
+	pub createBuffer: ?ffi.CFunc[(*ffi.CVoid, *VkBufferCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyBuffer: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub getBufferMemoryRequirements: ?ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit]
+	pub bindBufferMemory: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32]
+	pub allocateMemory: ?ffi.CFunc[(*ffi.CVoid, *VkMemoryAllocateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub freeMemory: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub mapMemory: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U64, U32, *?*ffi.CVoid) -> I32]
+	pub unmapMemory: ?ffi.CFunc[(*ffi.CVoid, U64) -> Unit]
+	pub flushMappedMemoryRanges: ?ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32]
+	pub invalidateMappedMemoryRanges: ?ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32]
+	// Image & ImageView (6)
+	pub createImage: ?ffi.CFunc[(*ffi.CVoid, *VkImageCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyImage: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub getImageMemoryRequirements: ?ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit]
+	pub bindImageMemory: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32]
+	pub createImageView: ?ffi.CFunc[(*ffi.CVoid, *VkImageViewCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyImageView: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	// Shader, Pipeline, RenderPass, Framebuffer (11)
+	pub createShaderModule: ?ffi.CFunc[(*ffi.CVoid, *VkShaderModuleCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyShaderModule: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createPipelineLayout: ?ffi.CFunc[(*ffi.CVoid, *VkPipelineLayoutCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyPipelineLayout: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createRenderPass: ?ffi.CFunc[(*ffi.CVoid, *VkRenderPassCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyRenderPass: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createFramebuffer: ?ffi.CFunc[(*ffi.CVoid, *VkFramebufferCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyFramebuffer: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createGraphicsPipelines: ?ffi.CFunc[(*ffi.CVoid, U64, U32, *VkGraphicsPipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub createComputePipelines: ?ffi.CFunc[(*ffi.CVoid, U64, U32, *VkComputePipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyPipeline: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	// Sync: Fence & Semaphore (7)
+	pub createFence: ?ffi.CFunc[(*ffi.CVoid, *VkFenceCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyFence: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub waitForFences: ?ffi.CFunc[(*ffi.CVoid, U32, *U64, U32, U64) -> I32]
+	pub resetFences: ?ffi.CFunc[(*ffi.CVoid, U32, *U64) -> I32]
+	pub getFenceStatus: ?ffi.CFunc[(*ffi.CVoid, U64) -> I32]
+	pub createSemaphore: ?ffi.CFunc[(*ffi.CVoid, *VkSemaphoreCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroySemaphore: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	// Command Buffer Recording (10)
+	pub cmdBeginRenderPass: ?ffi.CFunc[(*ffi.CVoid, *VkRenderPassBeginInfo, U32) -> Unit]
+	pub cmdEndRenderPass: ?ffi.CFunc[(*ffi.CVoid) -> Unit]
+	pub cmdBindPipeline: ?ffi.CFunc[(*ffi.CVoid, U32, U64) -> Unit]
+	pub cmdSetViewport: ?ffi.CFunc[(*ffi.CVoid, U32, U32, *VkViewport) -> Unit]
+	pub cmdSetScissor: ?ffi.CFunc[(*ffi.CVoid, U32, U32, *VkRect2D) -> Unit]
+	pub cmdDraw: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32) -> Unit]
+	pub cmdDrawIndexed: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32, I32, U32) -> Unit]
+	pub cmdDispatch: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32) -> Unit]
+	pub cmdCopyBuffer: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U32, *VkBufferCopy) -> Unit]
+	pub cmdPipelineBarrier: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid) -> Unit]
+	pub resolvedCount: I64
+}
+
+fun LookupVkDeviceProc(
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+	name: String,
+) -> ?*ffi.CVoid {
+	// SAFETY: sffi.ToCString allocates a NUL-terminated copy and returns .None on interior NUL.
+	let cname = match unsafe sffi.ToCString(name) {
+		.Some(p) => p
+		.None => return .None
+	}
+	defer {
+		// SAFETY: cname was allocated by sffi.ToCString above and is freed once.
+		unsafe alloc.Free(cname)
+	}
+	if let .Some(getDevProc) = instDispatch.getDeviceProcAddr {
+		// SAFETY: getDevProc matches vkGetDeviceProcAddr; device and cname are valid for this call.
+		if let .Some(p) = unsafe getDevProc(device, cname) {
+			return .Some(p)
+		}
+	}
+	let getInstProc = instDispatch.getInstanceProcAddr
+	// SAFETY: fallback to vkGetInstanceProcAddr(instance, name).
+	unsafe getInstProc(inst, cname)
+}
+
+fun ResolveVkDeviceDispatch(
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+) -> ^VkDeviceDispatch {
+	var cnt: I64 = 0
+	let d = box VkDeviceDispatch{
+		getDeviceProcAddr: instDispatch.getDeviceProcAddr
+		destroyDevice: .None
+		getDeviceQueue: .None
+		deviceWaitIdle: .None
+		queueSubmit: .None
+		queueWaitIdle: .None
+		queueBindSparse: .None
+		getDeviceQueue2: .None
+		createCommandPool: .None
+		destroyCommandPool: .None
+		resetCommandPool: .None
+		trimCommandPool: .None
+		allocateCommandBuffers: .None
+		freeCommandBuffers: .None
+		beginCommandBuffer: .None
+		endCommandBuffer: .None
+		resetCommandBuffer: .None
+		createBuffer: .None
+		destroyBuffer: .None
+		getBufferMemoryRequirements: .None
+		bindBufferMemory: .None
+		allocateMemory: .None
+		freeMemory: .None
+		mapMemory: .None
+		unmapMemory: .None
+		flushMappedMemoryRanges: .None
+		invalidateMappedMemoryRanges: .None
+		createImage: .None
+		destroyImage: .None
+		getImageMemoryRequirements: .None
+		bindImageMemory: .None
+		createImageView: .None
+		destroyImageView: .None
+		createShaderModule: .None
+		destroyShaderModule: .None
+		createPipelineLayout: .None
+		destroyPipelineLayout: .None
+		createRenderPass: .None
+		destroyRenderPass: .None
+		createFramebuffer: .None
+		destroyFramebuffer: .None
+		createGraphicsPipelines: .None
+		createComputePipelines: .None
+		destroyPipeline: .None
+		createFence: .None
+		destroyFence: .None
+		waitForFences: .None
+		resetFences: .None
+		getFenceStatus: .None
+		createSemaphore: .None
+		destroySemaphore: .None
+		cmdBeginRenderPass: .None
+		cmdEndRenderPass: .None
+		cmdBindPipeline: .None
+		cmdSetViewport: .None
+		cmdSetScissor: .None
+		cmdDraw: .None
+		cmdDrawIndexed: .None
+		cmdDispatch: .None
+		cmdCopyBuffer: .None
+		cmdPipelineBarrier: .None
+		resolvedCount: 0
+	}
+
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyDevice") {
+		d.destroyDevice = .Some(p as ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetDeviceQueue") {
+		d.getDeviceQueue = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, *?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDeviceWaitIdle") {
+		d.deviceWaitIdle = .Some(p as ffi.CFunc[(*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkQueueSubmit") {
+		d.queueSubmit = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, ?*VkSubmitInfo, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkQueueWaitIdle") {
+		d.queueWaitIdle = .Some(p as ffi.CFunc[(*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkQueueBindSparse") {
+		d.queueBindSparse = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, ?*ffi.CVoid, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetDeviceQueue2") {
+		d.getDeviceQueue2 = .Some(p as ffi.CFunc[(*ffi.CVoid, *ffi.CVoid, *?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateCommandPool") {
+		d.createCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkCommandPoolCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyCommandPool") {
+		d.destroyCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkResetCommandPool") {
+		d.resetCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkTrimCommandPool") {
+		d.trimCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkAllocateCommandBuffers") {
+		d.allocateCommandBuffers = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkCommandBufferAllocateInfo, *?*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkFreeCommandBuffers") {
+		d.freeCommandBuffers = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32, *?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkBeginCommandBuffer") {
+		d.beginCommandBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkCommandBufferBeginInfo) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkEndCommandBuffer") {
+		d.endCommandBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkResetCommandBuffer") {
+		d.resetCommandBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U32) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateBuffer") {
+		d.createBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkBufferCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyBuffer") {
+		d.destroyBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetBufferMemoryRequirements") {
+		d.getBufferMemoryRequirements = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkBindBufferMemory") {
+		d.bindBufferMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkAllocateMemory") {
+		d.allocateMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkMemoryAllocateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkFreeMemory") {
+		d.freeMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkMapMemory") {
+		d.mapMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U64, U32, *?*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkUnmapMemory") {
+		d.unmapMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkFlushMappedMemoryRanges") {
+		d.flushMappedMemoryRanges = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkInvalidateMappedMemoryRanges") {
+		d.invalidateMappedMemoryRanges = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateImage") {
+		d.createImage = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkImageCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyImage") {
+		d.destroyImage = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetImageMemoryRequirements") {
+		d.getImageMemoryRequirements = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkBindImageMemory") {
+		d.bindImageMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateImageView") {
+		d.createImageView = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkImageViewCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyImageView") {
+		d.destroyImageView = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateShaderModule") {
+		d.createShaderModule = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkShaderModuleCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyShaderModule") {
+		d.destroyShaderModule = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreatePipelineLayout") {
+		d.createPipelineLayout = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkPipelineLayoutCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyPipelineLayout") {
+		d.destroyPipelineLayout = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateRenderPass") {
+		d.createRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkRenderPassCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyRenderPass") {
+		d.destroyRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateFramebuffer") {
+		d.createFramebuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkFramebufferCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyFramebuffer") {
+		d.destroyFramebuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateGraphicsPipelines") {
+		d.createGraphicsPipelines = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32, *VkGraphicsPipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateComputePipelines") {
+		d.createComputePipelines = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32, *VkComputePipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyPipeline") {
+		d.destroyPipeline = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateFence") {
+		d.createFence = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkFenceCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyFence") {
+		d.destroyFence = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkWaitForFences") {
+		d.waitForFences = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *U64, U32, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkResetFences") {
+		d.resetFences = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetFenceStatus") {
+		d.getFenceStatus = .Some(p as ffi.CFunc[(*ffi.CVoid, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateSemaphore") {
+		d.createSemaphore = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkSemaphoreCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroySemaphore") {
+		d.destroySemaphore = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdBeginRenderPass") {
+		d.cmdBeginRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkRenderPassBeginInfo, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdEndRenderPass") {
+		d.cmdEndRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdBindPipeline") {
+		d.cmdBindPipeline = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U64) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdSetViewport") {
+		d.cmdSetViewport = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, *VkViewport) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdSetScissor") {
+		d.cmdSetScissor = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, *VkRect2D) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdDraw") {
+		d.cmdDraw = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdDrawIndexed") {
+		d.cmdDrawIndexed = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32, I32, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdDispatch") {
+		d.cmdDispatch = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdCopyBuffer") {
+		d.cmdCopyBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U32, *VkBufferCopy) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdPipelineBarrier") {
+		d.cmdPipelineBarrier = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	d.resolvedCount = cnt
+	d
+}
+
+// --- Managed RAII VkDevice & Parent-Child Teardown ---
+
+struct VkDeviceState {
+	handle: ?*ffi.CVoid
+	dispatch: ^VkDeviceDispatch
+	parentInstance: ^VkInstanceState
+	destroyed: Bool
+	nativeDestroyed: Bool
+	liveChildren: I64
+}
+
+fun NewManagedVkDevice(handle: *ffi.CVoid, dispatch: ^VkDeviceDispatch, parent: ^VkInstanceState) -> VkDevice {
+	VkDevice{
+		state: box VkDeviceState{
+			handle: .Some(handle)
+			dispatch: dispatch
+			parentInstance: parent
+			destroyed: false
+			nativeDestroyed: false
+			liveChildren: 0
+		}
+	}
+}
+
+fun RequireActiveDevice(state: ^VkDeviceState) -> *ffi.CVoid ! GfxError {
+	if state.destroyed || state.nativeDestroyed {
+		return .Err(GfxError.InvalidArgument("VkDevice has been destroyed"))
+	}
+	if state.parentInstance.lifecycle.unloaded {
+		return .Err(GfxError.InvalidArgument("VkEntry has been unloaded"))
+	}
+	match state.handle {
+		.Some(p) => .Ok(p)
+		.None => .Err(GfxError.InvalidArgument("VkDevice handle is null"))
+	}
+}
+
+fun ReleaseDeviceChild(state: ^VkDeviceState) {
+	if state.liveChildren > 0 {
+		state.liveChildren -= 1
+	}
+	MaybeDestroyNativeVkDevice(state)
+}
+
+fun MaybeDestroyNativeVkDevice(state: ^VkDeviceState) {
+	if !state.destroyed || state.liveChildren > 0 || state.nativeDestroyed {
+		return
+	}
+	state.nativeDestroyed = true
+	let devOpt = state.handle
+	state.handle = .None
+	if let .Some(dev) = devOpt {
+		if !state.parentInstance.lifecycle.unloaded {
+			if let .Some(fnDestroy) = state.dispatch.destroyDevice {
+				// SAFETY: All child handles have been destroyed and library is still loaded.
+				unsafe fnDestroy(dev, .None)
+			}
+		}
+	}
+	if state.parentInstance.liveDevices > 0 {
+		state.parentInstance.liveDevices -= 1
+	}
+	MaybeDestroyNativeVkInstance(state.parentInstance)
+}
+
+/// Managed Vulkan 1.3 logical device handle with parent-child safe teardown.
+pub struct VkDevice {
+	state: ^VkDeviceState
+}
+
+def VkDevice {
+	/// Returns the raw `VkDevice` pointer while live.
+	pub fun Handle(self) -> ?*ffi.CVoid {
+		if self.state.destroyed || self.state.nativeDestroyed {
+			return .None
+		}
+		self.state.handle
+	}
+
+	/// Returns `true` after `Destroy` has been called on this device or any copy.
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	/// Returns the number of live child resources (command pools, buffers, memory, images, pipelines, fences, semaphores).
+	pub fun LiveChildCount(self) -> I64 {
+		self.state.liveChildren
+	}
+
+	/// Returns the number of resolved device-level Vulkan 1.3 symbols in this device's dispatch table.
+	pub fun ResolvedSymbolCount(self) -> I64 {
+		self.state.dispatch.resolvedCount
+	}
+
+	/// Looks up a device-level symbol via `vkGetDeviceProcAddr`.
+	pub fun GetDeviceProcAddr(self, name: String) -> ?*ffi.CVoid {
+		let dev = match RequireActiveDevice(self.state) {
+			.Ok(p) => p
+			.Err(_) => return .None
+		}
+		let fnGet = match self.state.dispatch.getDeviceProcAddr {
+			.Some(f) => f
+			.None => return .None
+		}
+		let cname = match unsafe sffi.ToCString(name) {
+			.Some(p) => p
+			.None => return .None
+		}
+		defer {
+			unsafe alloc.Free(cname)
+		}
+		// SAFETY: fnGet matches vkGetDeviceProcAddr; dev and cname are valid for this call.
+		unsafe fnGet(dev, cname)
+	}
+
+	/// Retrieves a logical device queue via `vkGetDeviceQueue`.
+	pub fun GetDeviceQueue(self, queueFamilyIndex: U32, queueIndex: U32) -> *ffi.CVoid ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.getDeviceQueue {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetDeviceQueue"))
+		}
+		var q: ?*ffi.CVoid = .None
+		// SAFETY: fnPtr matches vkGetDeviceQueue; &q is a valid local pointer slot.
+		unsafe fnPtr(dev, queueFamilyIndex, queueIndex, &q)
+		match q {
+			.Some(p) => .Ok(p)
+			.None => .Err(GfxError.VulkanError(VK_ERROR_INITIALIZATION_FAILED, "vkGetDeviceQueue returned null"))
+		}
+	}
+
+	/// Waits for all queues on this device to become idle (`vkDeviceWaitIdle`).
+	pub fun WaitIdle(self) -> Unit ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.deviceWaitIdle {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkDeviceWaitIdle"))
+		}
+		let rc = unsafe fnPtr(dev)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkDeviceWaitIdle failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Submits work to `queue` via `vkQueueSubmit`, optionally signaling `fenceHandle` (`0u64` for none).
+	pub fun QueueSubmit(self, queue: *ffi.CVoid, submitInfo: VkSubmitInfo, fenceHandle: U64) -> Unit ! GfxError {
+		_ = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.queueSubmit {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkQueueSubmit"))
+		}
+		var info = submitInfo
+		let rc = unsafe fnPtr(queue, 1u32, .Some(&info), fenceHandle)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkQueueSubmit failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Waits for `queue` to finish pending work (`vkQueueWaitIdle`).
+	pub fun QueueWaitIdle(self, queue: *ffi.CVoid) -> Unit ! GfxError {
+		_ = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.queueWaitIdle {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkQueueWaitIdle"))
+		}
+		let rc = unsafe fnPtr(queue)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkQueueWaitIdle failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Creates a managed `VkCommandPool` for `queueFamilyIndex`.
+	pub fun CreateCommandPool(self, queueFamilyIndex: U32, flags: U32) -> VkCommandPool ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createCommandPool {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateCommandPool"))
+		}
+		var info = VkCommandPoolCreateInfo{ flags: flags; queueFamilyIndex: queueFamilyIndex }
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &info, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateCommandPool failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkCommandPool{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkBuffer` of `size` bytes with `usage` flags.
+	pub fun CreateBuffer(self, size: U64, usage: U32) -> VkBuffer ! GfxError {
+		if size == 0u64 {
+			return .Err(GfxError.InvalidArgument("VkBuffer size must be > 0"))
+		}
+		self.CreateBufferWithInfo(VkBufferCreateInfo.New(size, usage))
+	}
+
+	/// Creates a managed `VkBuffer` from an explicit `VkBufferCreateInfo`.
+	pub fun CreateBufferWithInfo(self, info: VkBufferCreateInfo) -> VkBuffer ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		if info.size == 0u64 {
+			return .Err(GfxError.InvalidArgument("VkBuffer size must be > 0"))
+		}
+		let fnPtr = match self.state.dispatch.createBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateBuffer"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateBuffer failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkBuffer{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: info.size
+				destroyed: false
+			}
+		})
+	}
+
+	/// Allocates managed `VkDeviceMemory` of `size` bytes from `memoryTypeIndex`.
+	pub fun AllocateMemory(self, size: U64, memoryTypeIndex: U32) -> VkDeviceMemory ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		if size == 0u64 {
+			return .Err(GfxError.InvalidArgument("VkDeviceMemory allocation size must be > 0"))
+		}
+		let fnPtr = match self.state.dispatch.allocateMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkAllocateMemory"))
+		}
+		var info = VkMemoryAllocateInfo{ allocationSize: size; memoryTypeIndex: memoryTypeIndex }
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &info, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkAllocateMemory failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkDeviceMemory{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: size
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkImage`.
+	pub fun CreateImage(self, info: VkImageCreateInfo) -> VkImage ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createImage {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateImage"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateImage failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkImage{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkImageView`.
+	pub fun CreateImageView(self, info: VkImageViewCreateInfo) -> VkImageView ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createImageView {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateImageView"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateImageView failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkImageView{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkShaderModule` from SPIR-V 32-bit word code.
+	pub fun CreateShaderModule(self, spirvCode: Slice[U32]) -> VkShaderModule ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		if spirvCode.Len() == 0 {
+			return .Err(GfxError.InvalidArgument("SPIR-V shader code must not be empty"))
+		}
+		let fnPtr = match self.state.dispatch.createShaderModule {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateShaderModule"))
+		}
+		var raw: U64 = 0u64
+		var rc: I32 = VK_SUCCESS
+		fixed (spirvCode) {
+			// SAFETY: spirvCode is pinned for the duration of vkCreateShaderModule.
+			var info = VkShaderModuleCreateInfo{
+				codeSize: (spirvCode.Len() * 4) as USize
+				pCode: .Some(unsafe spirvCode.AsPtr())
+			}
+			rc = unsafe fnPtr(dev, &info, .None, &raw)
+		}
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateShaderModule failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkShaderModule{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkPipelineLayout`.
+	pub fun CreatePipelineLayout(self, info: VkPipelineLayoutCreateInfo) -> VkPipelineLayout ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createPipelineLayout {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreatePipelineLayout"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreatePipelineLayout failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkPipelineLayout{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkRenderPass`.
+	pub fun CreateRenderPass(self, info: VkRenderPassCreateInfo) -> VkRenderPass ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createRenderPass {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateRenderPass"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateRenderPass failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkRenderPass{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkFramebuffer`.
+	pub fun CreateFramebuffer(self, info: VkFramebufferCreateInfo) -> VkFramebuffer ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createFramebuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateFramebuffer"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateFramebuffer failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkFramebuffer{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed graphics `VkPipeline`.
+	pub fun CreateGraphicsPipeline(self, info: VkGraphicsPipelineCreateInfo) -> VkPipeline ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createGraphicsPipelines {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateGraphicsPipelines"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, 0u64, 1u32, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateGraphicsPipelines failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkPipeline{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed compute `VkPipeline`.
+	pub fun CreateComputePipeline(self, info: VkComputePipelineCreateInfo) -> VkPipeline ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createComputePipelines {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateComputePipelines"))
+		}
+		var local = info
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, 0u64, 1u32, &local, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateComputePipelines failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkPipeline{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed `VkFence` (optionally starting signaled).
+	pub fun CreateFence(self, signaled: Bool) -> VkFence ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createFence {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateFence"))
+		}
+		let flags: U32 = if signaled {
+			VK_FENCE_CREATE_SIGNALED_BIT
+		} else {
+			0u32
+		}
+		var info = VkFenceCreateInfo{ flags: flags }
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &info, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateFence failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkFence{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Creates a managed binary `VkSemaphore`.
+	pub fun CreateSemaphore(self) -> VkSemaphore ! GfxError {
+		let dev = try RequireActiveDevice(self.state)
+		let fnPtr = match self.state.dispatch.createSemaphore {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCreateSemaphore"))
+		}
+		var info = VkSemaphoreCreateInfo{}
+		var raw: U64 = 0u64
+		let rc = unsafe fnPtr(dev, &info, .None, &raw)
+		if !VkIsSuccess(rc) || raw == 0u64 {
+			return .Err(GfxError.VulkanError(rc, "vkCreateSemaphore failed: " + VkResultToString(rc)))
+		}
+		self.state.liveChildren += 1
+		.Ok(VkSemaphore{
+			state: box VkHandleState{
+				device: self.state
+				handle: raw
+				size: 0u64
+				destroyed: false
+			}
+		})
+	}
+
+	/// Destroys this `VkDevice` idempotently. If child handles remain live, native `vkDestroyDevice`
+	/// is deferred until the last child handle is destroyed.
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		MaybeDestroyNativeVkDevice(self.state)
+	}
+}
+
+// --- Shared Child Handle State & RAII Resource Wrappers ---
+
+struct VkHandleState {
+	device: ^VkDeviceState
+	handle: U64
+	size: U64
+	destroyed: Bool
+}
+
+fun RequireChildHandle(state: ^VkHandleState, kind: String) -> struct(*ffi.CVoid, U64) ! GfxError {
+	if state.destroyed || state.handle == 0u64 {
+		return .Err(GfxError.InvalidArgument(kind + " has been destroyed"))
+	}
+	let dev = match state.device.handle {
+		.Some(p) => p
+		.None => return .Err(GfxError.InvalidArgument("parent VkDevice is null"))
+	}
+	if state.device.nativeDestroyed || state.device.parentInstance.lifecycle.unloaded {
+		return .Err(GfxError.InvalidArgument("parent VkDevice has been unloaded"))
+	}
+	.Ok(.(dev, state.handle))
+}
+
+/// Managed `VkCommandPool` handle with command buffer allocation and recording wrappers.
+pub struct VkCommandPool {
+	state: ^VkHandleState
+}
+
+def VkCommandPool {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	/// Resets the command pool (`vkResetCommandPool`).
+	pub fun Reset(self, flags: U32) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.resetCommandPool {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetCommandPool"))
+		}
+		let rc = unsafe fnPtr(pair.0, pair.1, flags)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkResetCommandPool failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Allocates `count` command buffers from this pool (`vkAllocateCommandBuffers`).
+	pub fun AllocateCommandBuffers(self, level: U32, count: U32) -> List[*ffi.CVoid] ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkCommandPool")
+		if count == 0u32 {
+			return .Err(GfxError.InvalidArgument("commandBufferCount must be > 0"))
+		}
+		let fnPtr = match self.state.device.dispatch.allocateCommandBuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkAllocateCommandBuffers"))
+		}
+		var info = VkCommandBufferAllocateInfo{ commandPool: pair.1; level: level; commandBufferCount: count }
+		let rawBuf = List[?*ffi.CVoid].WithCapacity(count as I64)
+		var i: I64 = 0
+		for i < count as I64 {
+			rawBuf.Push(.None)
+			i += 1
+		}
+		var rc: I32 = VK_SUCCESS
+		fixed (rawBuf) {
+			rc = unsafe fnPtr(pair.0, &info, rawBuf.AsPtr())
+		}
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkAllocateCommandBuffers failed: " + VkResultToString(rc)))
+		}
+		let out: List[*ffi.CVoid] = []
+		i = 0
+		for i < rawBuf.Len() {
+			if let .Some(cb) = rawBuf[i] {
+				out.Push(cb)
+			}
+			i += 1
+		}
+		.Ok(out)
+	}
+
+	/// Frees command buffers back to this pool (`vkFreeCommandBuffers`).
+	pub fun FreeCommandBuffers(self, cmdBufs: Slice[*ffi.CVoid]) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkCommandPool")
+		if cmdBufs.Len() == 0 {
+			return .Ok(.())
+		}
+		let fnPtr = match self.state.device.dispatch.freeCommandBuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkFreeCommandBuffers"))
+		}
+		let raw = List[?*ffi.CVoid].WithCapacity(cmdBufs.Len())
+		var i: I64 = 0
+		for i < cmdBufs.Len() {
+			raw.Push(.Some(cmdBufs[i]))
+			i += 1
+		}
+		fixed (raw) {
+			unsafe fnPtr(pair.0, pair.1, raw.Len() as U32, raw.AsPtr())
+		}
+		.Ok(.())
+	}
+
+	/// Begins recording `cmdBuf` (`vkBeginCommandBuffer`).
+	pub fun BeginCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.beginCommandBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBeginCommandBuffer"))
+		}
+		var info = VkCommandBufferBeginInfo{ flags: flags }
+		let rc = unsafe fnPtr(cmdBuf, &info)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkBeginCommandBuffer failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Finishes recording `cmdBuf` (`vkEndCommandBuffer`).
+	pub fun EndCommandBuffer(self, cmdBuf: *ffi.CVoid) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.endCommandBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkEndCommandBuffer"))
+		}
+		let rc = unsafe fnPtr(cmdBuf)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkEndCommandBuffer failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Resets a single command buffer (`vkResetCommandBuffer`).
+	pub fun ResetCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.resetCommandBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetCommandBuffer"))
+		}
+		let rc = unsafe fnPtr(cmdBuf, flags)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkResetCommandBuffer failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Records `vkCmdBeginRenderPass`.
+	pub fun CmdBeginRenderPass(
+		self,
+		cmdBuf: *ffi.CVoid,
+		info: VkRenderPassBeginInfo,
+		contents: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdBeginRenderPass {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdBeginRenderPass"))
+		}
+		var local = info
+		unsafe fnPtr(cmdBuf, &local, contents)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdEndRenderPass`.
+	pub fun CmdEndRenderPass(self, cmdBuf: *ffi.CVoid) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdEndRenderPass {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdEndRenderPass"))
+		}
+		unsafe fnPtr(cmdBuf)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdBindPipeline`.
+	pub fun CmdBindPipeline(self, cmdBuf: *ffi.CVoid, bindPoint: U32, pipelineHandle: U64) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdBindPipeline {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdBindPipeline"))
+		}
+		unsafe fnPtr(cmdBuf, bindPoint, pipelineHandle)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdSetViewport`.
+	pub fun CmdSetViewport(self, cmdBuf: *ffi.CVoid, viewport: VkViewport) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdSetViewport {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdSetViewport"))
+		}
+		var vp = viewport
+		unsafe fnPtr(cmdBuf, 0u32, 1u32, &vp)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdSetScissor`.
+	pub fun CmdSetScissor(self, cmdBuf: *ffi.CVoid, scissor: VkRect2D) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdSetScissor {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdSetScissor"))
+		}
+		var sc = scissor
+		unsafe fnPtr(cmdBuf, 0u32, 1u32, &sc)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdDraw`.
+	pub fun CmdDraw(
+		self,
+		cmdBuf: *ffi.CVoid,
+		vertexCount: U32,
+		instanceCount: U32,
+		firstVertex: U32,
+		firstInstance: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdDraw {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDraw"))
+		}
+		unsafe fnPtr(cmdBuf, vertexCount, instanceCount, firstVertex, firstInstance)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdDrawIndexed`.
+	pub fun CmdDrawIndexed(
+		self,
+		cmdBuf: *ffi.CVoid,
+		indexCount: U32,
+		instanceCount: U32,
+		firstIndex: U32,
+		vertexOffset: I32,
+		firstInstance: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdDrawIndexed {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDrawIndexed"))
+		}
+		unsafe fnPtr(cmdBuf, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdDispatch`.
+	pub fun CmdDispatch(
+		self,
+		cmdBuf: *ffi.CVoid,
+		groupCountX: U32,
+		groupCountY: U32,
+		groupCountZ: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdDispatch {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDispatch"))
+		}
+		unsafe fnPtr(cmdBuf, groupCountX, groupCountY, groupCountZ)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdCopyBuffer`.
+	pub fun CmdCopyBuffer(
+		self,
+		cmdBuf: *ffi.CVoid,
+		srcBuffer: U64,
+		dstBuffer: U64,
+		region: VkBufferCopy,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdCopyBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdCopyBuffer"))
+		}
+		var copyRegion = region
+		unsafe fnPtr(cmdBuf, srcBuffer, dstBuffer, 1u32, &copyRegion)
+		.Ok(.())
+	}
+
+	/// Destroys this `VkCommandPool` idempotently.
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyCommandPool {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkBuffer` handle with memory requirement queries and binding.
+pub struct VkBuffer {
+	state: ^VkHandleState
+}
+
+def VkBuffer {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun Size(self) -> U64 {
+		self.state.size
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun GetMemoryRequirements(self) -> VkMemoryRequirements ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkBuffer")
+		let fnPtr = match self.state.device.dispatch.getBufferMemoryRequirements {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetBufferMemoryRequirements"))
+		}
+		var req = VkMemoryRequirements{}
+		unsafe fnPtr(pair.0, pair.1, &req)
+		.Ok(req)
+	}
+
+	pub fun BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkBuffer")
+		let memHandle = memory.Handle()
+		if memHandle == 0u64 {
+			return .Err(GfxError.InvalidArgument("VkDeviceMemory has been destroyed"))
+		}
+		let fnPtr = match self.state.device.dispatch.bindBufferMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBindBufferMemory"))
+		}
+		let rc = unsafe fnPtr(pair.0, pair.1, memHandle, offset)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkBindBufferMemory failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyBuffer {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkDeviceMemory` allocation handle with map/unmap/flush/invalidate wrappers.
+pub struct VkDeviceMemory {
+	state: ^VkHandleState
+}
+
+def VkDeviceMemory {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun Size(self) -> U64 {
+		self.state.size
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Map(self, offset: U64, size: U64) -> *ffi.CVoid ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		if size != VK_WHOLE_SIZE && (offset > self.state.size || size > self.state.size - offset) {
+			return .Err(GfxError.InvalidArgument("VkDeviceMemory.Map range exceeds allocation size"))
+		}
+		let fnPtr = match self.state.device.dispatch.mapMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkMapMemory"))
+		}
+		var mapped: ?*ffi.CVoid = .None
+		let rc = unsafe fnPtr(pair.0, pair.1, offset, size, 0u32, &mapped)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkMapMemory failed: " + VkResultToString(rc)))
+		}
+		match mapped {
+			.Some(p) => .Ok(p)
+			.None => .Err(GfxError.VulkanError(VK_ERROR_MEMORY_MAP_FAILED, "vkMapMemory returned null pointer"))
+		}
+	}
+
+	pub fun Unmap(self) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		let fnPtr = match self.state.device.dispatch.unmapMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkUnmapMemory"))
+		}
+		unsafe fnPtr(pair.0, pair.1)
+		.Ok(.())
+	}
+
+	pub fun Flush(self, offset: U64, size: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		let fnPtr = match self.state.device.dispatch.flushMappedMemoryRanges {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkFlushMappedMemoryRanges"))
+		}
+		var rng = VkMappedMemoryRange{ memory: pair.1; offset: offset; size: size }
+		let rc = unsafe fnPtr(pair.0, 1u32, &rng)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkFlushMappedMemoryRanges failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Invalidate(self, offset: U64, size: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		let fnPtr = match self.state.device.dispatch.invalidateMappedMemoryRanges {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkInvalidateMappedMemoryRanges"))
+		}
+		var rng = VkMappedMemoryRange{ memory: pair.1; offset: offset; size: size }
+		let rc = unsafe fnPtr(pair.0, 1u32, &rng)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkInvalidateMappedMemoryRanges failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnFree) = self.state.device.dispatch.freeMemory {
+					unsafe fnFree(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkImage` handle.
+pub struct VkImage {
+	state: ^VkHandleState
+}
+
+def VkImage {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun GetMemoryRequirements(self) -> VkMemoryRequirements ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkImage")
+		let fnPtr = match self.state.device.dispatch.getImageMemoryRequirements {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetImageMemoryRequirements"))
+		}
+		var req = VkMemoryRequirements{}
+		unsafe fnPtr(pair.0, pair.1, &req)
+		.Ok(req)
+	}
+
+	pub fun BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkImage")
+		let memHandle = memory.Handle()
+		if memHandle == 0u64 {
+			return .Err(GfxError.InvalidArgument("VkDeviceMemory has been destroyed"))
+		}
+		let fnPtr = match self.state.device.dispatch.bindImageMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBindImageMemory"))
+		}
+		let rc = unsafe fnPtr(pair.0, pair.1, memHandle, offset)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkBindImageMemory failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyImage {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkImageView` handle.
+pub struct VkImageView {
+	state: ^VkHandleState
+}
+
+def VkImageView {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyImageView {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkShaderModule` handle.
+pub struct VkShaderModule {
+	state: ^VkHandleState
+}
+
+def VkShaderModule {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyShaderModule {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkPipelineLayout` handle.
+pub struct VkPipelineLayout {
+	state: ^VkHandleState
+}
+
+def VkPipelineLayout {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyPipelineLayout {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkRenderPass` handle.
+pub struct VkRenderPass {
+	state: ^VkHandleState
+}
+
+def VkRenderPass {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyRenderPass {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkFramebuffer` handle.
+pub struct VkFramebuffer {
+	state: ^VkHandleState
+}
+
+def VkFramebuffer {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyFramebuffer {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkPipeline` handle (graphics or compute).
+pub struct VkPipeline {
+	state: ^VkHandleState
+}
+
+def VkPipeline {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyPipeline {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkFence` handle with `Wait`, `Reset`, and `Status`.
+pub struct VkFence {
+	state: ^VkHandleState
+}
+
+def VkFence {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	/// Waits up to `timeoutNs` nanoseconds for this fence; returns `true` if signaled, `false` on `VK_TIMEOUT`.
+	pub fun Wait(self, timeoutNs: U64) -> Bool ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkFence")
+		let fnPtr = match self.state.device.dispatch.waitForFences {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkWaitForFences"))
+		}
+		var h = pair.1
+		let rc = unsafe fnPtr(pair.0, 1u32, &h, 1u32, timeoutNs)
+		if rc == VK_SUCCESS {
+			return .Ok(true)
+		}
+		if rc == VK_TIMEOUT {
+			return .Ok(false)
+		}
+		.Err(GfxError.VulkanError(rc, "vkWaitForFences failed: " + VkResultToString(rc)))
+	}
+
+	/// Resets this fence to unsignaled (`vkResetFences`).
+	pub fun Reset(self) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkFence")
+		let fnPtr = match self.state.device.dispatch.resetFences {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetFences"))
+		}
+		var h = pair.1
+		let rc = unsafe fnPtr(pair.0, 1u32, &h)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkResetFences failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Queries fence status (`VK_SUCCESS` if signaled, `VK_NOT_READY` if unsignaled).
+	pub fun Status(self) -> I32 ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkFence")
+		let fnPtr = match self.state.device.dispatch.getFenceStatus {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetFenceStatus"))
+		}
+		let rc = unsafe fnPtr(pair.0, pair.1)
+		if rc == VK_SUCCESS || rc == VK_NOT_READY {
+			return .Ok(rc)
+		}
+		.Err(GfxError.VulkanError(rc, "vkGetFenceStatus failed: " + VkResultToString(rc)))
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroyFence {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}
+
+/// Managed `VkSemaphore` handle.
+pub struct VkSemaphore {
+	state: ^VkHandleState
+}
+
+def VkSemaphore {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		if self.state.destroyed {
+			return
+		}
+		self.state.destroyed = true
+		let h = self.state.handle
+		self.state.handle = 0u64
+		if h != 0u64 && !self.state.device.nativeDestroyed && !self.state.device.parentInstance.lifecycle.unloaded {
+			if let .Some(dev) = self.state.device.handle {
+				if let .Some(fnDestroy) = self.state.device.dispatch.destroySemaphore {
+					unsafe fnDestroy(dev, h, .None)
+				}
+			}
+		}
+		ReleaseDeviceChild(self.state.device)
+	}
+}

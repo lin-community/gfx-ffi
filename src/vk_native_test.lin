@@ -1,0 +1,438 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.ffi
+import std.os
+import std.testing
+
+@Test
+fun TestVulkan13ExtendedReprCStructLayouts(t: ^testing.Test) {
+	t.Equal(SizeOf[VkQueueFamilyProperties](), 24)
+	t.Equal(SizeOf[VkFormatProperties](), 12)
+	t.Equal(SizeOf[VkMemoryType](), 8)
+	t.Equal(SizeOf[VkMemoryHeap](), 16)
+	t.Equal(SizeOf[VkPhysicalDeviceFeatures](), 220)
+	t.Assert(SizeOf[VkPhysicalDevicePropertiesRaw]() >= 824)
+	t.Equal(SizeOf[VkMemoryRequirements](), 24)
+	t.Equal(SizeOf[VkBufferCopy](), 24)
+	t.Equal(SizeOf[VkComponentMapping](), 16)
+	t.Equal(SizeOf[VkImageSubresourceRange](), 20)
+	t.Assert(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO == 39u32)
+	t.Assert(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO == 8u32)
+	t.Assert(VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO == 9u32)
+	t.Assert(VK_WHOLE_SIZE == 0xFFFFFFFFFFFFFFFFu64)
+}
+
+@Test
+fun TestNativeVulkan13FullChainAndParentChildTeardown(t: ^testing.Test) {
+	let vkLibPath = match os.LookupEnv("LIN_VULKAN_LIB") {
+		.Some(p) => p
+		.None => return
+	}
+	if vkLibPath.Len() == 0 {
+		return
+	}
+
+	var entry = match VkEntry.LoadFrom(vkLibPath) {
+		.Ok(e) => e
+		.Err(err) => {
+			t.Fail("VkEntry.LoadFrom failed: " + err.ToString())
+			return
+		}
+	}
+
+	let ver = match entry.EnumerateInstanceVersion() {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("EnumerateInstanceVersion failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(VkFormatApiVersion(ver), "1.3.275", "ICD API version")
+
+	let exts = match entry.EnumerateInstanceExtensions() {
+		.Ok(list) => list
+		.Err(err) => {
+			t.Fail("EnumerateInstanceExtensions failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(exts.Len(), 2, "instance extension count")
+	t.Equal(exts[0], "VK_KHR_surface", "first instance extension")
+
+	let layers = match entry.EnumerateInstanceLayers() {
+		.Ok(list) => list
+		.Err(err) => {
+			t.Fail("EnumerateInstanceLayers failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(layers.Len(), 1, "instance layer count")
+	t.Equal(layers[0], "VK_LAYER_LIN_TEST", "first layer name")
+
+	var inst = match entry.CreateInstanceSimple("lin-vk-test", "gfx-ffi", VK_API_VERSION_1_3) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateInstanceSimple failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(entry.LiveInstanceCount(), 1, "live instance count")
+
+	let physDevs = match inst.EnumeratePhysicalDevices() {
+		.Ok(devs) => devs
+		.Err(err) => {
+			t.Fail("EnumeratePhysicalDevices failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(physDevs.Len(), 1, "physical device count")
+	let pd = physDevs[0]
+
+	let props = match inst.GetPhysicalDeviceProperties(pd) {
+		.Ok(p) => p
+		.Err(err) => {
+			t.Fail("GetPhysicalDeviceProperties failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(props.deviceName, "Lin Test Vulkan 1.3 ICD", "device name")
+	t.Assert(props.vendorID == 0x10DEu32, "vendorID")
+
+	let feats = match inst.GetPhysicalDeviceFeatures(pd) {
+		.Ok(f) => f
+		.Err(err) => {
+			t.Fail("GetPhysicalDeviceFeatures failed: " + err.ToString())
+			return
+		}
+	}
+	t.Assert(feats.flags[0] == 1u32, "robustBufferAccess feature")
+
+	let qFams = match inst.GetPhysicalDeviceQueueFamilyProperties(pd) {
+		.Ok(q) => q
+		.Err(err) => {
+			t.Fail("GetPhysicalDeviceQueueFamilyProperties failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(qFams.Len(), 2, "queue family count")
+	t.Assert((qFams[0].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0u32, "graphics queue flag")
+
+	let memProps = match inst.GetPhysicalDeviceMemoryProperties(pd) {
+		.Ok(m) => m
+		.Err(err) => {
+			t.Fail("GetPhysicalDeviceMemoryProperties failed: " + err.ToString())
+			return
+		}
+	}
+	t.Assert(memProps.memoryTypeCount == 2u32, "memory type count")
+	t.Assert(memProps.memoryHeapCount == 2u32, "memory heap count")
+
+	let fmtProps = match inst.GetPhysicalDeviceFormatProperties(pd, VK_FORMAT_R8G8B8A8_UNORM) {
+		.Ok(fp) => fp
+		.Err(err) => {
+			t.Fail("GetPhysicalDeviceFormatProperties failed: " + err.ToString())
+			return
+		}
+	}
+	t.Assert(fmtProps.optimalTilingFeatures == 0xFFu32, "format optimal features")
+
+	let devExts = match inst.EnumerateDeviceExtensions(pd) {
+		.Ok(de) => de
+		.Err(err) => {
+			t.Fail("EnumerateDeviceExtensions failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(devExts.Len(), 1, "device ext count")
+	t.Equal(devExts[0], "VK_KHR_swapchain", "swapchain ext")
+
+	// Create logical device and verify 55+ core Vulkan 1.3 symbols resolved.
+	var dev = match inst.CreateDevice(pd, 0u32) {
+		.Ok(d) => d
+		.Err(err) => {
+			t.Fail("CreateDevice failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(inst.LiveDeviceCount(), 1, "live device count")
+	t.Assert(dev.ResolvedSymbolCount() >= 55, "must resolve >= 55 device Vulkan 1.3 symbols")
+	t.Assert(dev.GetDeviceProcAddr("vkCmdDraw") != .None, "vkGetDeviceProcAddr(vkCmdDraw)")
+
+	let queue = match dev.GetDeviceQueue(0u32, 0u32) {
+		.Ok(q) => q
+		.Err(err) => {
+			t.Fail("GetDeviceQueue failed: " + err.ToString())
+			return
+		}
+	}
+
+	// Buffers + DeviceMemory + Map/Write/Flush/Invalidate/Unmap
+	var bufA = match dev.CreateBuffer(1024u64, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) {
+		.Ok(b) => b
+		.Err(err) => {
+			t.Fail("CreateBuffer A failed: " + err.ToString())
+			return
+		}
+	}
+	var bufB = match dev.CreateBuffer(1024u64, VK_BUFFER_USAGE_TRANSFER_DST_BIT) {
+		.Ok(b) => b
+		.Err(err) => {
+			t.Fail("CreateBuffer B failed: " + err.ToString())
+			return
+		}
+	}
+	let req = match bufA.GetMemoryRequirements() {
+		.Ok(r) => r
+		.Err(err) => {
+			t.Fail("GetMemoryRequirements failed: " + err.ToString())
+			return
+		}
+	}
+	t.Assert(req.size == 4096u64, "buffer mem req size")
+
+	var mem = match dev.AllocateMemory(req.size, 1u32) {
+		.Ok(m) => m
+		.Err(err) => {
+			t.Fail("AllocateMemory failed: " + err.ToString())
+			return
+		}
+	}
+	match bufA.BindMemory(mem, 0u64) {
+		.Ok(_) => {}
+		.Err(err) => {
+			t.Fail("BindMemory failed: " + err.ToString())
+			return
+		}
+	}
+	let mappedPtr = match mem.Map(0u64, 256u64) {
+		.Ok(p) => p
+		.Err(err) => {
+			t.Fail("Map failed: " + err.ToString())
+			return
+		}
+	}
+	let bytes = mappedPtr as *U8
+	unsafe {
+		bytes[0] = 0xDEu8
+		bytes[1] = 0xADu8
+		bytes[2] = 0xBEu8
+		bytes[3] = 0xEFu8
+	}
+	t.Assert(unsafe { bytes[0] == 0xDEu8 && bytes[3] == 0xEFu8 }, "mapped memory write/readback")
+	match mem.Flush(0u64, 256u64) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	match mem.Invalidate(0u64, 256u64) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	match mem.Unmap() {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+
+	// Image + ImageView + ShaderModule + PipelineLayout + RenderPass + Framebuffer + Pipelines
+	var img = match dev.CreateImage(VkImageCreateInfo{ extent: VkExtent3D.New(256u32, 256u32, 1u32) }) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateImage failed: " + err.ToString())
+			return
+		}
+	}
+	let imgReq = match img.GetMemoryRequirements() {
+		.Ok(r) => r
+		.Err(err) => {
+			t.Fail("img.GetMemoryRequirements failed: " + err.ToString())
+			return
+		}
+	}
+	t.Assert(imgReq.alignment == 512u64, "image alignment")
+	match img.BindMemory(mem, 0u64) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	var imgView = match dev.CreateImageView(VkImageViewCreateInfo{ image: img.Handle() }) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateImageView failed: " + err.ToString())
+			return
+		}
+	}
+	let fakeSpirv: List[U32] = [0x07230203u32, 0x00010500u32, 0u32, 1u32]
+	var shaderMod = match dev.CreateShaderModule(fakeSpirv.AsSlice()) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateShaderModule failed: " + err.ToString())
+			return
+		}
+	}
+	var pipeLayout = match dev.CreatePipelineLayout(VkPipelineLayoutCreateInfo{}) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreatePipelineLayout failed: " + err.ToString())
+			return
+		}
+	}
+	var renderPass = match dev.CreateRenderPass(VkRenderPassCreateInfo{}) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateRenderPass failed: " + err.ToString())
+			return
+		}
+	}
+	var fb = match dev.CreateFramebuffer(VkFramebufferCreateInfo{ renderPass: renderPass.Handle(); width: 256u32; height: 256u32 }) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateFramebuffer failed: " + err.ToString())
+			return
+		}
+	}
+	var gfxPipe = match dev.CreateGraphicsPipeline(VkGraphicsPipelineCreateInfo{ layout: pipeLayout.Handle(); renderPass: renderPass.Handle() }) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateGraphicsPipeline failed: " + err.ToString())
+			return
+		}
+	}
+	var compPipe = match dev.CreateComputePipeline(VkComputePipelineCreateInfo{ stageModule: shaderMod.Handle(); layout: pipeLayout.Handle() }) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail("CreateComputePipeline failed: " + err.ToString())
+			return
+		}
+	}
+
+	// CommandPool + CommandBuffer recording + Sync (Fence/Semaphore) + QueueSubmit
+	var pool = match dev.CreateCommandPool(0u32, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT) {
+		.Ok(p) => p
+		.Err(err) => {
+			t.Fail("CreateCommandPool failed: " + err.ToString())
+			return
+		}
+	}
+	let cmdBufs = match pool.AllocateCommandBuffers(VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u32) {
+		.Ok(cbs) => cbs
+		.Err(err) => {
+			t.Fail("AllocateCommandBuffers failed: " + err.ToString())
+			return
+		}
+	}
+	t.Equal(cmdBufs.Len(), 1, "allocated 1 command buffer")
+	let cb = cmdBufs[0]
+
+	match pool.BeginCommandBuffer(cb, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	match pool.CmdBeginRenderPass(
+		cb,
+		VkRenderPassBeginInfo{
+			renderPass: renderPass.Handle()
+			framebuffer: fb.Handle()
+			renderArea: VkRect2D.New(0 as I32, 0 as I32, 256u32, 256u32)
+		},
+		VK_SUBPASS_CONTENTS_INLINE,
+	) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	_ = pool.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, gfxPipe.Handle())
+	_ = pool.CmdSetViewport(cb, VkViewport.New(0.0 as F32, 0.0 as F32, 256.0 as F32, 256.0 as F32))
+	_ = pool.CmdSetScissor(cb, VkRect2D.New(0 as I32, 0 as I32, 256u32, 256u32))
+	_ = pool.CmdDraw(cb, 3u32, 1u32, 0u32, 0u32)
+	_ = pool.CmdDrawIndexed(cb, 6u32, 1u32, 0u32, 0 as I32, 0u32)
+	_ = pool.CmdEndRenderPass(cb)
+	_ = pool.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, compPipe.Handle())
+	_ = pool.CmdDispatch(cb, 8u32, 8u32, 1u32)
+	_ = pool.CmdCopyBuffer(cb, bufA.Handle(), bufB.Handle(), VkBufferCopy{ srcOffset: 0u64; dstOffset: 0u64; size: 256u64 })
+	match pool.EndCommandBuffer(cb) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+
+	var fence = match dev.CreateFence(false) {
+		.Ok(f) => f
+		.Err(err) => {
+			t.Fail("CreateFence failed: " + err.ToString())
+			return
+		}
+	}
+	var sem = match dev.CreateSemaphore() {
+		.Ok(s) => s
+		.Err(err) => {
+			t.Fail("CreateSemaphore failed: " + err.ToString())
+			return
+		}
+	}
+	let stBefore = match fence.Status() {
+		.Ok(s) => s
+		.Err(err) => {
+			t.Fail(err.ToString())
+			return
+		}
+	}
+	t.Assert(stBefore == VK_NOT_READY, "unsignaled fence starts VK_NOT_READY")
+
+	var rawCb: ?*ffi.CVoid = .Some(cb)
+	var semH: U64 = sem.Handle()
+	let submitInfo = VkSubmitInfo.New(.Some(unsafe &rawCb as *ffi.CVoid), 1u32, .Some(unsafe &semH), 1u32)
+	match dev.QueueSubmit(queue, submitInfo, fence.Handle()) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail("QueueSubmit failed: " + err.ToString())
+	}
+	let signaled = match fence.Wait(1000000u64) {
+		.Ok(v) => v
+		.Err(err) => {
+			t.Fail(err.ToString())
+			return
+		}
+	}
+	t.Assert(signaled, "fence must be signaled after QueueSubmit")
+	match fence.Reset() {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	match dev.QueueWaitIdle(queue) {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	match dev.WaitIdle() {
+		.Ok(_) => {}
+		.Err(err) => t.Fail(err.ToString())
+	}
+	_ = pool.ResetCommandBuffer(cb, 0u32)
+	_ = pool.Reset(0u32)
+	_ = pool.FreeCommandBuffers(cmdBufs.AsSlice())
+
+	// Adversarial parent-before-child teardown order: Close entry, destroy instance & device FIRST,
+	// verify deferred native teardown keeps child Destroy() safe until the last child is gone!
+	t.Assert(dev.LiveChildCount() == 14, "14 live child resources before teardown")
+	entry.Close()
+	inst.Destroy()
+	dev.Destroy()
+	t.Assert(dev.IsDestroyed(), "device marked destroyed")
+	t.Equal(inst.LiveDeviceCount(), 1, "native device deferred while children live")
+	t.Equal(entry.LiveInstanceCount(), 1, "native instance deferred while device live")
+
+	sem.Destroy()
+	sem.Destroy() // idempotent double destroy
+	fence.Destroy()
+	fence.Destroy()
+	pool.Destroy()
+	compPipe.Destroy()
+	gfxPipe.Destroy()
+	fb.Destroy()
+	renderPass.Destroy()
+	pipeLayout.Destroy()
+	shaderMod.Destroy()
+	imgView.Destroy()
+	img.Destroy()
+	bufB.Destroy()
+	bufA.Destroy()
+	mem.Destroy()
+
+	t.Equal(dev.LiveChildCount(), 0, "all children destroyed")
+	t.Equal(inst.LiveDeviceCount(), 0, "native device torn down after last child")
+	t.Equal(entry.LiveInstanceCount(), 0, "native instance torn down and loader unloaded")
+}

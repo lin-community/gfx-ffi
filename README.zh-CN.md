@@ -9,10 +9,11 @@
   - 支持 `LIN_VULKAN_LIB` 与 `LIN_OPENGL_LIB` 环境变量覆盖以及各平台标准路径（`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`、OpenGL framework / `libGL.so.1` / `opengl32.dll`）。
   - 在缺少图形驱动时（例如无头 CI）优雅返回 `.Err(GfxError.LibraryNotFound(...))`。
   - 拒绝原生库路径、符号名、着色器源码、uniform 名称以及应用/引擎名称中的内嵌 NUL 字节，返回结构化错误而非截断 C 字符串。
-- **Vulkan 1.3（`src/vk_constants.lin`、`src/vk_types.lin`、`src/vk_loader.lin`）**：
+- **Vulkan 1.3（`src/vk_constants.lin`、`src/vk_types.lin`、`src/vk_loader.lin`、`src/vk_device.lin`）**：
   - `VK_MAKE_API_VERSION` 以及 variant/major/minor/patch 解码器（`VK_API_VERSION_1_0`..`1_3`）。
-  - 标准 `VkResult`、`VkStructureType`、`VkFormat`、`VkBufferUsageFlags`、`VkShaderStageFlags` 与 `VkPrimitiveTopology` 常量。
-  - `@ReprC` C ABI 结构体与带引用计数延迟卸载保护的动态 `VkEntry` / `VkInstance` 加载器。
+  - 标准 `VkResult`、`VkStructureType`、`VkFormat`、`VkBufferUsageFlags`、`VkShaderStageFlags`、队列/内存/图像/同步/管线标志与 `VkPrimitiveTopology` 常量。
+  - 70+ 个动态解析的 Vulkan 1.3 核心符号，覆盖全局、实例、物理设备、逻辑设备、队列、命令池/命令缓冲、缓冲与显存映射、图像与视图、着色器/管线/RenderPass/Framebuffer、Fence/Semaphore 及 `vkCmd*` 录制命令。
+  - 带父子引用计数延迟析构与幂等 `Destroy` 的 RAII 托管句柄：`VkEntry`、`VkInstance`、`VkDevice`、`VkCommandPool`、`VkBuffer`、`VkDeviceMemory`、`VkImage`、`VkImageView`、`VkShaderModule`、`VkPipelineLayout`、`VkRenderPass`、`VkFramebuffer`、`VkPipeline`、`VkFence`、`VkSemaphore`。
 - **OpenGL 3.3 Core / 4.6（`src/gl_constants.lin`、`src/gl_loader.lin`、`src/gl_api.lin`、`src/gl_api_ext.lin`、`src/gl_objects.lin`、`src/gl_mesh.lin`、`src/gl_texture_fbo.lin`、`src/geometry.lin`）**：
   - 标准 OpenGL 常量（缓冲、着色器、纹理、深度格式、剔除、混合、帧缓冲、错误与状态字符串格式化）。
   - `GlLoader` 同时支持系统库符号与用户提供的 `getProcAddress` 回调，并新增 `liveObjects` 引用计数，在所有 `*WithLoader` GPU 对象销毁前禁止提前 `dynload.Close`。
@@ -63,7 +64,7 @@ pub fun RenderFrame(loader: gfx_ffi.GlLoader, api: gfx_ffi.GlApi, vsSrc: String,
 ## 已知限制（Known Limitations）
 
 1. **GL 上下文线程归属**：OpenGL 3.3 Core 对象操作必须发生在持有当前 GL 上下文的线程；跨线程共享仅限只读数学/布局/状态值（`Mat4`、`VertexLayout`、`GlRenderState`）。
-2. **Vulkan 高层对象延后**：`0.2.0` 聚焦补齐 OpenGL 3.3 Core 高层对象封装；Vulkan 维持 `VkEntry`/`VkInstance` 动态绑定层。
+2. **Vulkan WSI 扩展**：已覆盖核心 Vulkan 1.3 实例、物理/逻辑设备、命令缓冲、显存、资源、管线与同步对象；平台窗口表面与交换链（`VK_KHR_surface` / `VK_KHR_swapchain`）可通过 `GetInstanceProcAddr` / `GetDeviceProcAddr` 扩展解析。
 3. **非纯 Lin（`(ffi)`）包**：真实 GPU 调用依赖原生动态库（`--bare` / `wasm32` / `js` 仅可使用纯数学/布局工具与 Mock）。
 4. **单次 `glGetError()` 检查**：`api.CheckError` 每次读取一个 `glGetError()` 错误码；若外部代码遗留脏状态，需在建资源前手动清空。
 
