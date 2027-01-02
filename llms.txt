@@ -1,4 +1,4 @@
-# Lin Programming Language — LLM Reference (lin 0.22.0-rc.1)
+# Lin Programming Language — LLM Reference (lin 0.22.0)
 
 > Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
 
@@ -308,6 +308,25 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun ResolveOpenGlLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String]` — Resolves ordered OpenGL shared library search candidates for `osName`.
 - `pub fun CandidateVulkanLibraryPaths(overridePath: String) -> List[String]` — Returns candidate Vulkan shared library paths for the current host,
 - `pub fun CandidateOpenGlLibraryPaths(overridePath: String) -> List[String]` — Returns candidate OpenGL shared library paths for the current host,
+- `pub struct VkCommandPool { /* private fields */ }` — Managed `VkCommandPool` handle with command buffer allocation and recording wrappers.
+- `pub fun VkCommandPool.Handle(self) -> U64`
+- `pub fun VkCommandPool.IsDestroyed(self) -> Bool`
+- `pub fun VkCommandPool.Reset(self, flags: U32) -> Result[Unit,GfxError]` — Resets the command pool (`vkResetCommandPool`).
+- `pub fun VkCommandPool.AllocateCommandBuffers(self, level: U32, count: U32) -> Result[List[*ffi.CVoid],GfxError]` — Allocates `count` command buffers from this pool (`vkAllocateCommandBuffers`).
+- `pub fun VkCommandPool.FreeCommandBuffers(self, cmdBufs: Slice[*ffi.CVoid]) -> Result[Unit,GfxError]` — Frees command buffers back to this pool (`vkFreeCommandBuffers`).
+- `pub fun VkCommandPool.BeginCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Result[Unit,GfxError]` — Begins recording `cmdBuf` (`vkBeginCommandBuffer`).
+- `pub fun VkCommandPool.EndCommandBuffer(self, cmdBuf: *ffi.CVoid) -> Result[Unit,GfxError]` — Finishes recording `cmdBuf` (`vkEndCommandBuffer`).
+- `pub fun VkCommandPool.ResetCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Result[Unit,GfxError]` — Resets a single command buffer (`vkResetCommandBuffer`).
+- `pub fun VkCommandPool.CmdBeginRenderPass(self, cmdBuf: *ffi.CVoid, info: VkRenderPassBeginInfo, contents: U32) -> Result[Unit,GfxError]` — Records `vkCmdBeginRenderPass`.
+- `pub fun VkCommandPool.CmdEndRenderPass(self, cmdBuf: *ffi.CVoid) -> Result[Unit,GfxError]` — Records `vkCmdEndRenderPass`.
+- `pub fun VkCommandPool.CmdBindPipeline(self, cmdBuf: *ffi.CVoid, bindPoint: U32, pipelineHandle: U64) -> Result[Unit,GfxError]` — Records `vkCmdBindPipeline`.
+- `pub fun VkCommandPool.CmdSetViewport(self, cmdBuf: *ffi.CVoid, viewport: VkViewport) -> Result[Unit,GfxError]` — Records `vkCmdSetViewport`.
+- `pub fun VkCommandPool.CmdSetScissor(self, cmdBuf: *ffi.CVoid, scissor: VkRect2D) -> Result[Unit,GfxError]` — Records `vkCmdSetScissor`.
+- `pub fun VkCommandPool.CmdDraw(self, cmdBuf: *ffi.CVoid, vertexCount: U32, instanceCount: U32, firstVertex: U32, firstInstance: U32) -> Result[Unit,GfxError]` — Records `vkCmdDraw`.
+- `pub fun VkCommandPool.CmdDrawIndexed(self, cmdBuf: *ffi.CVoid, indexCount: U32, instanceCount: U32, firstIndex: U32, vertexOffset: I32, firstInstance: U32) -> Result[Unit,GfxError]` — Records `vkCmdDrawIndexed`.
+- `pub fun VkCommandPool.CmdDispatch(self, cmdBuf: *ffi.CVoid, groupCountX: U32, groupCountY: U32, groupCountZ: U32) -> Result[Unit,GfxError]` — Records `vkCmdDispatch`.
+- `pub fun VkCommandPool.CmdCopyBuffer(self, cmdBuf: *ffi.CVoid, srcBuffer: U64, dstBuffer: U64, region: VkBufferCopy) -> Result[Unit,GfxError]` — Records `vkCmdCopyBuffer`.
+- `pub fun VkCommandPool.Destroy(var self)` — Destroys this `VkCommandPool` idempotently.
 - `pub fun VK_MAKE_API_VERSION(variant: U32, major: U32, minor: U32, patch: U32) -> U32` — Packs Vulkan `(variant, major, minor, patch)` version numbers into a 32-bit `VK_MAKE_API_VERSION` value.
 - `pub fun VK_API_VERSION_VARIANT(version: U32) -> U32` — Extracts the 3-bit API variant field from a packed Vulkan API version.
 - `pub fun VK_API_VERSION_MAJOR(version: U32) -> U32` — Extracts the 7-bit major version field from a packed Vulkan API version.
@@ -458,7 +477,6 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub const VK_SHARING_MODE_EXCLUSIVE: U32`
 - `pub const VK_SHARING_MODE_CONCURRENT: U32`
 - `pub const VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR: U32`
-- `pub struct VkDeviceDispatch { pub getDeviceProcAddr: Option[ffi.CFunc[Func(*ffi.CVoid,*U8)->Option[*ffi.CVoid]]] pub destroyDevice: Option[ffi.CFunc[Func(*ffi.CVoid,Option[*ffi.CVoid])->Unit]] pub getDeviceQueue: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,*Option[*ffi.CVoid])->Unit]] pub deviceWaitIdle: Option[ffi.CFunc[Func(*ffi.CVoid)->I32]] pub queueSubmit: Option[ffi.CFunc[Func(*ffi.CVoid,U32,Option[*VkSubmitInfo],U64)->I32]] pub queueWaitIdle: Option[ffi.CFunc[Func(*ffi.CVoid)->I32]] pub queueBindSparse: Option[ffi.CFunc[Func(*ffi.CVoid,U32,Option[*ffi.CVoid],U64)->I32]] pub getDeviceQueue2: Option[ffi.CFunc[Func(*ffi.CVoid,*ffi.CVoid,*Option[*ffi.CVoid])->Unit]] pub createCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,*VkCommandPoolCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub resetCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32)->I32]] pub trimCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32)->Unit]] pub allocateCommandBuffers: Option[ffi.CFunc[Func(*ffi.CVoid,*VkCommandBufferAllocateInfo,*Option[*ffi.CVoid])->I32]] pub freeCommandBuffers: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32,*Option[*ffi.CVoid])->Unit]] pub beginCommandBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,*VkCommandBufferBeginInfo)->I32]] pub endCommandBuffer: Option[ffi.CFunc[Func(*ffi.CVoid)->I32]] pub resetCommandBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U32)->I32]] pub createBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,*VkBufferCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub getBufferMemoryRequirements: Option[ffi.CFunc[Func(*ffi.CVoid,U64,*VkMemoryRequirements)->Unit]] pub bindBufferMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U64)->I32]] pub allocateMemory: Option[ffi.CFunc[Func(*ffi.CVoid,*VkMemoryAllocateInfo,Option[*ffi.CVoid],*U64)->I32]] pub freeMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub mapMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U64,U32,*Option[*ffi.CVoid])->I32]] pub unmapMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64)->Unit]] pub flushMappedMemoryRanges: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*VkMappedMemoryRange)->I32]] pub invalidateMappedMemoryRanges: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*VkMappedMemoryRange)->I32]] pub createImage: Option[ffi.CFunc[Func(*ffi.CVoid,*VkImageCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyImage: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub getImageMemoryRequirements: Option[ffi.CFunc[Func(*ffi.CVoid,U64,*VkMemoryRequirements)->Unit]] pub bindImageMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U64)->I32]] pub createImageView: Option[ffi.CFunc[Func(*ffi.CVoid,*VkImageViewCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyImageView: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createShaderModule: Option[ffi.CFunc[Func(*ffi.CVoid,*VkShaderModuleCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyShaderModule: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createPipelineLayout: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPipelineLayoutCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyPipelineLayout: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid,*VkRenderPassCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createFramebuffer: Option[ffi.CFunc[Func(*ffi.CVoid,*VkFramebufferCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyFramebuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createGraphicsPipelines: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32,*VkGraphicsPipelineCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub createComputePipelines: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32,*VkComputePipelineCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyPipeline: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createFence: Option[ffi.CFunc[Func(*ffi.CVoid,*VkFenceCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyFence: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub waitForFences: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*U64,U32,U64)->I32]] pub resetFences: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*U64)->I32]] pub getFenceStatus: Option[ffi.CFunc[Func(*ffi.CVoid,U64)->I32]] pub createSemaphore: Option[ffi.CFunc[Func(*ffi.CVoid,*VkSemaphoreCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroySemaphore: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub cmdBeginRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid,*VkRenderPassBeginInfo,U32)->Unit]] pub cmdEndRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid)->Unit]] pub cmdBindPipeline: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U64)->Unit]] pub cmdSetViewport: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,*VkViewport)->Unit]] pub cmdSetScissor: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,*VkRect2D)->Unit]] pub cmdDraw: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32,U32)->Unit]] pub cmdDrawIndexed: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32,I32,U32)->Unit]] pub cmdDispatch: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32)->Unit]] pub cmdCopyBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U32,*VkBufferCopy)->Unit]] pub cmdPipelineBarrier: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32,U32,Option[*ffi.CVoid],U32,Option[*ffi.CVoid],U32,Option[*ffi.CVoid])->Unit]] pub resolvedCount: I64 }` — Resolved Vulkan 1.3 logical-device command table (populated via `vkGetDeviceProcAddr`
 - `pub struct VkDevice { /* private fields */ }` — Managed Vulkan 1.3 logical device handle with parent-child safe teardown.
 - `pub fun VkDevice.Handle(self) -> Option[*ffi.CVoid]` — Returns the raw `VkDevice` pointer while live.
 - `pub fun VkDevice.IsDestroyed(self) -> Bool` — Returns `true` after `Destroy` has been called on this device or any copy.
@@ -484,51 +502,42 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun VkDevice.CreateFence(self, signaled: Bool) -> Result[VkFence,GfxError]` — Creates a managed `VkFence` (optionally starting signaled).
 - `pub fun VkDevice.CreateSemaphore(self) -> Result[VkSemaphore,GfxError]` — Creates a managed binary `VkSemaphore`.
 - `pub fun VkDevice.Destroy(var self)` — Destroys this `VkDevice` idempotently. If child handles remain live, native `vkDestroyDevice`
-- `pub struct VkCommandPool { /* private fields */ }` — Managed `VkCommandPool` handle with command buffer allocation and recording wrappers.
-- `pub fun VkCommandPool.Handle(self) -> U64`
-- `pub fun VkCommandPool.IsDestroyed(self) -> Bool`
-- `pub fun VkCommandPool.Reset(self, flags: U32) -> Result[Unit,GfxError]` — Resets the command pool (`vkResetCommandPool`).
-- `pub fun VkCommandPool.AllocateCommandBuffers(self, level: U32, count: U32) -> Result[List[*ffi.CVoid],GfxError]` — Allocates `count` command buffers from this pool (`vkAllocateCommandBuffers`).
-- `pub fun VkCommandPool.FreeCommandBuffers(self, cmdBufs: Slice[*ffi.CVoid]) -> Result[Unit,GfxError]` — Frees command buffers back to this pool (`vkFreeCommandBuffers`).
-- `pub fun VkCommandPool.BeginCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Result[Unit,GfxError]` — Begins recording `cmdBuf` (`vkBeginCommandBuffer`).
-- `pub fun VkCommandPool.EndCommandBuffer(self, cmdBuf: *ffi.CVoid) -> Result[Unit,GfxError]` — Finishes recording `cmdBuf` (`vkEndCommandBuffer`).
-- `pub fun VkCommandPool.ResetCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Result[Unit,GfxError]` — Resets a single command buffer (`vkResetCommandBuffer`).
-- `pub fun VkCommandPool.CmdBeginRenderPass(self, cmdBuf: *ffi.CVoid, info: VkRenderPassBeginInfo, contents: U32) -> Result[Unit,GfxError]` — Records `vkCmdBeginRenderPass`.
-- `pub fun VkCommandPool.CmdEndRenderPass(self, cmdBuf: *ffi.CVoid) -> Result[Unit,GfxError]` — Records `vkCmdEndRenderPass`.
-- `pub fun VkCommandPool.CmdBindPipeline(self, cmdBuf: *ffi.CVoid, bindPoint: U32, pipelineHandle: U64) -> Result[Unit,GfxError]` — Records `vkCmdBindPipeline`.
-- `pub fun VkCommandPool.CmdSetViewport(self, cmdBuf: *ffi.CVoid, viewport: VkViewport) -> Result[Unit,GfxError]` — Records `vkCmdSetViewport`.
-- `pub fun VkCommandPool.CmdSetScissor(self, cmdBuf: *ffi.CVoid, scissor: VkRect2D) -> Result[Unit,GfxError]` — Records `vkCmdSetScissor`.
-- `pub fun VkCommandPool.CmdDraw(self, cmdBuf: *ffi.CVoid, vertexCount: U32, instanceCount: U32, firstVertex: U32, firstInstance: U32) -> Result[Unit,GfxError]` — Records `vkCmdDraw`.
-- `pub fun VkCommandPool.CmdDrawIndexed(self, cmdBuf: *ffi.CVoid, indexCount: U32, instanceCount: U32, firstIndex: U32, vertexOffset: I32, firstInstance: U32) -> Result[Unit,GfxError]` — Records `vkCmdDrawIndexed`.
-- `pub fun VkCommandPool.CmdDispatch(self, cmdBuf: *ffi.CVoid, groupCountX: U32, groupCountY: U32, groupCountZ: U32) -> Result[Unit,GfxError]` — Records `vkCmdDispatch`.
-- `pub fun VkCommandPool.CmdCopyBuffer(self, cmdBuf: *ffi.CVoid, srcBuffer: U64, dstBuffer: U64, region: VkBufferCopy) -> Result[Unit,GfxError]` — Records `vkCmdCopyBuffer`.
-- `pub fun VkCommandPool.Destroy(var self)` — Destroys this `VkCommandPool` idempotently.
-- `pub struct VkBuffer { /* private fields */ }` — Managed `VkBuffer` handle with memory requirement queries and binding.
-- `pub fun VkBuffer.Handle(self) -> U64`
-- `pub fun VkBuffer.Size(self) -> U64`
-- `pub fun VkBuffer.IsDestroyed(self) -> Bool`
-- `pub fun VkBuffer.GetMemoryRequirements(self) -> Result[VkMemoryRequirements,GfxError]`
-- `pub fun VkBuffer.BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Result[Unit,GfxError]`
-- `pub fun VkBuffer.Destroy(var self)`
-- `pub struct VkDeviceMemory { /* private fields */ }` — Managed `VkDeviceMemory` allocation handle with map/unmap/flush/invalidate wrappers.
-- `pub fun VkDeviceMemory.Handle(self) -> U64`
-- `pub fun VkDeviceMemory.Size(self) -> U64`
-- `pub fun VkDeviceMemory.IsDestroyed(self) -> Bool`
-- `pub fun VkDeviceMemory.Map(self, offset: U64, size: U64) -> Result[*ffi.CVoid,GfxError]`
-- `pub fun VkDeviceMemory.Unmap(self) -> Result[Unit,GfxError]`
-- `pub fun VkDeviceMemory.Flush(self, offset: U64, size: U64) -> Result[Unit,GfxError]`
-- `pub fun VkDeviceMemory.Invalidate(self, offset: U64, size: U64) -> Result[Unit,GfxError]`
-- `pub fun VkDeviceMemory.Destroy(var self)`
-- `pub struct VkImage { /* private fields */ }` — Managed `VkImage` handle.
-- `pub fun VkImage.Handle(self) -> U64`
-- `pub fun VkImage.IsDestroyed(self) -> Bool`
-- `pub fun VkImage.GetMemoryRequirements(self) -> Result[VkMemoryRequirements,GfxError]`
-- `pub fun VkImage.BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Result[Unit,GfxError]`
-- `pub fun VkImage.Destroy(var self)`
-- `pub struct VkImageView { /* private fields */ }` — Managed `VkImageView` handle.
-- `pub fun VkImageView.Handle(self) -> U64`
-- `pub fun VkImageView.IsDestroyed(self) -> Bool`
-- `pub fun VkImageView.Destroy(var self)`
+- `pub struct VkDeviceDispatch { pub getDeviceProcAddr: Option[ffi.CFunc[Func(*ffi.CVoid,*U8)->Option[*ffi.CVoid]]] pub destroyDevice: Option[ffi.CFunc[Func(*ffi.CVoid,Option[*ffi.CVoid])->Unit]] pub getDeviceQueue: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,*Option[*ffi.CVoid])->Unit]] pub deviceWaitIdle: Option[ffi.CFunc[Func(*ffi.CVoid)->I32]] pub queueSubmit: Option[ffi.CFunc[Func(*ffi.CVoid,U32,Option[*VkSubmitInfo],U64)->I32]] pub queueWaitIdle: Option[ffi.CFunc[Func(*ffi.CVoid)->I32]] pub queueBindSparse: Option[ffi.CFunc[Func(*ffi.CVoid,U32,Option[*ffi.CVoid],U64)->I32]] pub getDeviceQueue2: Option[ffi.CFunc[Func(*ffi.CVoid,*ffi.CVoid,*Option[*ffi.CVoid])->Unit]] pub createCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,*VkCommandPoolCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub resetCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32)->I32]] pub trimCommandPool: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32)->Unit]] pub allocateCommandBuffers: Option[ffi.CFunc[Func(*ffi.CVoid,*VkCommandBufferAllocateInfo,*Option[*ffi.CVoid])->I32]] pub freeCommandBuffers: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32,*Option[*ffi.CVoid])->Unit]] pub beginCommandBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,*VkCommandBufferBeginInfo)->I32]] pub endCommandBuffer: Option[ffi.CFunc[Func(*ffi.CVoid)->I32]] pub resetCommandBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U32)->I32]] pub createBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,*VkBufferCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub getBufferMemoryRequirements: Option[ffi.CFunc[Func(*ffi.CVoid,U64,*VkMemoryRequirements)->Unit]] pub bindBufferMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U64)->I32]] pub allocateMemory: Option[ffi.CFunc[Func(*ffi.CVoid,*VkMemoryAllocateInfo,Option[*ffi.CVoid],*U64)->I32]] pub freeMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub mapMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U64,U32,*Option[*ffi.CVoid])->I32]] pub unmapMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64)->Unit]] pub flushMappedMemoryRanges: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*VkMappedMemoryRange)->I32]] pub invalidateMappedMemoryRanges: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*VkMappedMemoryRange)->I32]] pub createImage: Option[ffi.CFunc[Func(*ffi.CVoid,*VkImageCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyImage: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub getImageMemoryRequirements: Option[ffi.CFunc[Func(*ffi.CVoid,U64,*VkMemoryRequirements)->Unit]] pub bindImageMemory: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U64)->I32]] pub createImageView: Option[ffi.CFunc[Func(*ffi.CVoid,*VkImageViewCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyImageView: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createShaderModule: Option[ffi.CFunc[Func(*ffi.CVoid,*VkShaderModuleCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyShaderModule: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createPipelineLayout: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPipelineLayoutCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyPipelineLayout: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid,*VkRenderPassCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createFramebuffer: Option[ffi.CFunc[Func(*ffi.CVoid,*VkFramebufferCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyFramebuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createGraphicsPipelines: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32,*VkGraphicsPipelineCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub createComputePipelines: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U32,*VkComputePipelineCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyPipeline: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub createFence: Option[ffi.CFunc[Func(*ffi.CVoid,*VkFenceCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroyFence: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub waitForFences: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*U64,U32,U64)->I32]] pub resetFences: Option[ffi.CFunc[Func(*ffi.CVoid,U32,*U64)->I32]] pub getFenceStatus: Option[ffi.CFunc[Func(*ffi.CVoid,U64)->I32]] pub createSemaphore: Option[ffi.CFunc[Func(*ffi.CVoid,*VkSemaphoreCreateInfo,Option[*ffi.CVoid],*U64)->I32]] pub destroySemaphore: Option[ffi.CFunc[Func(*ffi.CVoid,U64,Option[*ffi.CVoid])->Unit]] pub cmdBeginRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid,*VkRenderPassBeginInfo,U32)->Unit]] pub cmdEndRenderPass: Option[ffi.CFunc[Func(*ffi.CVoid)->Unit]] pub cmdBindPipeline: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U64)->Unit]] pub cmdSetViewport: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,*VkViewport)->Unit]] pub cmdSetScissor: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,*VkRect2D)->Unit]] pub cmdDraw: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32,U32)->Unit]] pub cmdDrawIndexed: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32,I32,U32)->Unit]] pub cmdDispatch: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32)->Unit]] pub cmdCopyBuffer: Option[ffi.CFunc[Func(*ffi.CVoid,U64,U64,U32,*VkBufferCopy)->Unit]] pub cmdPipelineBarrier: Option[ffi.CFunc[Func(*ffi.CVoid,U32,U32,U32,U32,Option[*ffi.CVoid],U32,Option[*ffi.CVoid],U32,Option[*ffi.CVoid])->Unit]] pub resolvedCount: I64 }` — Resolved Vulkan 1.3 logical-device command table (populated via `vkGetDeviceProcAddr`
+- `pub struct VkInstanceDispatch { pub getInstanceProcAddr: ffi.CFunc[Func(Option[*ffi.CVoid],*U8)->Option[*ffi.CVoid]] pub destroyInstance: Option[ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]] pub enumeratePhysicalDevices: Option[ffi.CFunc[Func(*ffi.CVoid,*U32,Option[*ffi.CVoid])->I32]] pub getPhysicalDeviceProperties: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPhysicalDevicePropertiesRaw)->Unit]] pub getPhysicalDeviceFeatures: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPhysicalDeviceFeatures)->Unit]] pub getPhysicalDeviceQueueFamilyProperties: Option[ffi.CFunc[Func(*ffi.CVoid,*U32,Option[*VkQueueFamilyProperties])->Unit]] pub getPhysicalDeviceMemoryProperties: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPhysicalDeviceMemoryProperties)->Unit]] pub getPhysicalDeviceFormatProperties: Option[ffi.CFunc[Func(*ffi.CVoid,I32,*VkFormatProperties)->Unit]] pub enumerateDeviceExtensionProperties: Option[ffi.CFunc[Func(*ffi.CVoid,Option[*U8],*U32,Option[*VkExtensionProperties])->I32]] pub createDevice: Option[ffi.CFunc[Func(*ffi.CVoid,*VkDeviceCreateInfo,Option[*ffi.CVoid],*Option[*ffi.CVoid])->I32]] pub getDeviceProcAddr: Option[ffi.CFunc[Func(*ffi.CVoid,*U8)->Option[*ffi.CVoid]]] }` — Resolved instance-level Vulkan 1.3 dispatch table attached to a live `VkInstance`.
+- `pub struct VkInstance { /* private fields */ }` — Handle to a created `VkInstance` with resolved instance-level Vulkan 1.3 commands.
+- `pub fun VkInstance.Handle(self) -> Option[*ffi.CVoid]` — Returns the underlying raw `VkInstance` pointer while this instance is live and its entry is open.
+- `pub fun VkInstance.IsDestroyed(self) -> Bool` — Returns `true` once `Destroy` has completed (including on any value copy).
+- `pub fun VkInstance.EnumeratePhysicalDevices(self) -> Result[List[*ffi.CVoid],GfxError]` — Enumerates physical GPU device handles visible to this instance.
+- `pub fun VkInstance.LiveDeviceCount(self) -> I64` — Returns the number of live child `VkDevice` handles created from this instance.
+- `pub fun VkInstance.GetInstanceProcAddr(self, name: String) -> Option[*ffi.CVoid]` — Looks up an instance-level command via `vkGetInstanceProcAddr` for this instance.
+- `pub fun VkInstance.GetPhysicalDeviceProperties(self, physDev: *ffi.CVoid) -> Result[VkPhysicalDeviceSummary,GfxError]` — Queries physical device properties via `vkGetPhysicalDeviceProperties`.
+- `pub fun VkInstance.GetPhysicalDeviceFeatures(self, physDev: *ffi.CVoid) -> Result[VkPhysicalDeviceFeatures,GfxError]` — Queries physical device features via `vkGetPhysicalDeviceFeatures`.
+- `pub fun VkInstance.GetPhysicalDeviceQueueFamilyProperties(self, physDev: *ffi.CVoid) -> Result[List[VkQueueFamilyProperties],GfxError]` — Queries queue family properties via `vkGetPhysicalDeviceQueueFamilyProperties`.
+- `pub fun VkInstance.GetPhysicalDeviceMemoryProperties(self, physDev: *ffi.CVoid) -> Result[VkPhysicalDeviceMemoryProperties,GfxError]` — Queries physical device memory properties via `vkGetPhysicalDeviceMemoryProperties`.
+- `pub fun VkInstance.GetPhysicalDeviceFormatProperties(self, physDev: *ffi.CVoid, format: I32) -> Result[VkFormatProperties,GfxError]` — Queries format capabilities via `vkGetPhysicalDeviceFormatProperties`.
+- `pub fun VkInstance.EnumerateDeviceExtensions(self, physDev: *ffi.CVoid) -> Result[List[String],GfxError]` — Queries available device extensions via `vkEnumerateDeviceExtensionProperties`.
+- `pub fun VkInstance.CreateDevice(self, physDev: *ffi.CVoid, queueFamilyIndex: U32) -> Result[VkDevice,GfxError]` — Creates a logical `VkDevice` with one queue from `queueFamilyIndex` and resolves all Vulkan 1.3 device commands.
+- `pub fun VkInstance.CreateDeviceWithInfo(self, physDev: *ffi.CVoid, info: VkDeviceCreateInfo) -> Result[VkDevice,GfxError]` — Creates a logical `VkDevice` using an explicit `VkDeviceCreateInfo` descriptor.
+- `pub fun VkInstance.Destroy(var self)` — Destroys this `VkInstance` via `vkDestroyInstance`.
+- `pub struct VkEntry { /* private fields */ }` — Dynamically loaded Vulkan 1.3 global entry points.
+- `pub fun VkEntry.Load() -> Result[VkEntry,GfxError]` — Dynamically loads the Vulkan loader shared library using `LIN_VULKAN_LIB` and standard platform paths.
+- `pub fun VkEntry.LoadFrom(path: String) -> Result[VkEntry,GfxError]` — Dynamically loads the Vulkan loader shared library from an explicit file `path`.
+- `pub fun VkEntry.IsAvailable() -> Bool` — Returns `true` if a Vulkan shared library can be dynamically loaded on this host.
+- `pub fun VkEntry.FromProcAddress(callback: Option[ffi.CFunc[Func(Option[*ffi.CVoid],*U8)->Option[*ffi.CVoid]]]) -> Result[VkEntry,GfxError]` — Wraps a user-supplied `vkGetInstanceProcAddr` callback for custom loaders and tests.
+- `pub fun VkEntry.LibraryPath(self) -> String` — Returns the resolved shared library path used to open this `VkEntry`.
+- `pub fun VkEntry.IsClosed(self) -> Bool` — Returns `true` after `Close` has been called (including on any value copy).
+- `pub fun VkEntry.LiveInstanceCount(self) -> I64` — Returns the number of live managed `VkInstance` handles created by this entry.
+- `pub fun VkEntry.GetInstanceProcAddr(self, instance: Option[*ffi.CVoid], name: String) -> Option[*ffi.CVoid]` — Looks up a Vulkan global or instance-level command via `vkGetInstanceProcAddr`,
+- `pub fun VkEntry.SymbolCacheLen(self) -> I64` — Returns the number of cached symbol lookups for this Vulkan entry.
+- `pub fun VkEntry.ClearSymbolCache(self)` — Clears the entry-level symbol lookup cache.
+- `pub fun VkEntry.EnumerateInstanceVersion(self) -> Result[U32,GfxError]` — Queries the highest Vulkan API version supported by the instance-level loader.
+- `pub fun VkEntry.EnumerateInstanceExtensions(self) -> Result[List[String],GfxError]` — Queries available Vulkan instance extensions via `vkEnumerateInstanceExtensionProperties`.
+- `pub fun VkEntry.EnumerateInstanceLayers(self) -> Result[List[String],GfxError]` — Queries available Vulkan instance layers via `vkEnumerateInstanceLayerProperties`.
+- `pub fun VkEntry.CreateInstance(self, info: VkInstanceCreateInfo) -> Result[VkInstance,GfxError]` — Calls `vkCreateInstance` with `info` and returns a managed `VkInstance` wrapper.
+- `pub fun VkEntry.CreateInstanceSimple(self, appName: String, engineName: String, apiVersion: U32) -> Result[VkInstance,GfxError]` — Convenience helper creating a basic Vulkan instance with `appName`, `engineName`, and `apiVersion`.
+- `pub fun VkEntry.DestroyInstance(self, instance: *ffi.CVoid)` — Calls `vkDestroyInstance` directly on a raw `VkInstance` pointer.
+- `pub fun VkEntry.EnumeratePhysicalDevices(self, instance: *ffi.CVoid) -> Result[List[*ffi.CVoid],GfxError]` — Calls `vkEnumeratePhysicalDevices` directly on a raw `VkInstance` pointer.
+- `pub fun VkEntry.Close(var self)` — Closes this entry and invalidates all value copies immediately.
 - `pub struct VkShaderModule { /* private fields */ }` — Managed `VkShaderModule` handle.
 - `pub fun VkShaderModule.Handle(self) -> U64`
 - `pub fun VkShaderModule.IsDestroyed(self) -> Bool`
@@ -560,41 +569,32 @@ Structured error types for Vulkan 1.3 and OpenGL 4.6 dynamic `core.ffi` + `std.f
 - `pub fun VkSemaphore.Handle(self) -> U64`
 - `pub fun VkSemaphore.IsDestroyed(self) -> Bool`
 - `pub fun VkSemaphore.Destroy(var self)`
-- `pub struct VkInstanceDispatch { pub getInstanceProcAddr: ffi.CFunc[Func(Option[*ffi.CVoid],*U8)->Option[*ffi.CVoid]] pub destroyInstance: Option[ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]] pub enumeratePhysicalDevices: Option[ffi.CFunc[Func(*ffi.CVoid,*U32,Option[*ffi.CVoid])->I32]] pub getPhysicalDeviceProperties: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPhysicalDevicePropertiesRaw)->Unit]] pub getPhysicalDeviceFeatures: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPhysicalDeviceFeatures)->Unit]] pub getPhysicalDeviceQueueFamilyProperties: Option[ffi.CFunc[Func(*ffi.CVoid,*U32,Option[*VkQueueFamilyProperties])->Unit]] pub getPhysicalDeviceMemoryProperties: Option[ffi.CFunc[Func(*ffi.CVoid,*VkPhysicalDeviceMemoryProperties)->Unit]] pub getPhysicalDeviceFormatProperties: Option[ffi.CFunc[Func(*ffi.CVoid,I32,*VkFormatProperties)->Unit]] pub enumerateDeviceExtensionProperties: Option[ffi.CFunc[Func(*ffi.CVoid,Option[*U8],*U32,Option[*VkExtensionProperties])->I32]] pub createDevice: Option[ffi.CFunc[Func(*ffi.CVoid,*VkDeviceCreateInfo,Option[*ffi.CVoid],*Option[*ffi.CVoid])->I32]] pub getDeviceProcAddr: Option[ffi.CFunc[Func(*ffi.CVoid,*U8)->Option[*ffi.CVoid]]] }` — Resolved instance-level Vulkan 1.3 dispatch table attached to a live `VkInstance`.
-- `pub struct VkEntry { /* private fields */ }` — Dynamically loaded Vulkan 1.3 global entry points.
-- `pub struct VkInstance { /* private fields */ }` — Handle to a created `VkInstance` with resolved instance-level Vulkan 1.3 commands.
-- `pub fun VkEntry.Load() -> Result[VkEntry,GfxError]` — Dynamically loads the Vulkan loader shared library using `LIN_VULKAN_LIB` and standard platform paths.
-- `pub fun VkEntry.LoadFrom(path: String) -> Result[VkEntry,GfxError]` — Dynamically loads the Vulkan loader shared library from an explicit file `path`.
-- `pub fun VkEntry.IsAvailable() -> Bool` — Returns `true` if a Vulkan shared library can be dynamically loaded on this host.
-- `pub fun VkEntry.FromProcAddress(callback: Option[ffi.CFunc[Func(Option[*ffi.CVoid],*U8)->Option[*ffi.CVoid]]]) -> Result[VkEntry,GfxError]` — Wraps a user-supplied `vkGetInstanceProcAddr` callback for custom loaders and tests.
-- `pub fun VkEntry.LibraryPath(self) -> String` — Returns the resolved shared library path used to open this `VkEntry`.
-- `pub fun VkEntry.IsClosed(self) -> Bool` — Returns `true` after `Close` has been called (including on any value copy).
-- `pub fun VkEntry.LiveInstanceCount(self) -> I64` — Returns the number of live managed `VkInstance` handles created by this entry.
-- `pub fun VkEntry.GetInstanceProcAddr(self, instance: Option[*ffi.CVoid], name: String) -> Option[*ffi.CVoid]` — Looks up a Vulkan global or instance-level command via `vkGetInstanceProcAddr`,
-- `pub fun VkEntry.SymbolCacheLen(self) -> I64` — Returns the number of cached symbol lookups for this Vulkan entry.
-- `pub fun VkEntry.ClearSymbolCache(self)` — Clears the entry-level symbol lookup cache.
-- `pub fun VkEntry.EnumerateInstanceVersion(self) -> Result[U32,GfxError]` — Queries the highest Vulkan API version supported by the instance-level loader.
-- `pub fun VkEntry.EnumerateInstanceExtensions(self) -> Result[List[String],GfxError]` — Queries available Vulkan instance extensions via `vkEnumerateInstanceExtensionProperties`.
-- `pub fun VkEntry.EnumerateInstanceLayers(self) -> Result[List[String],GfxError]` — Queries available Vulkan instance layers via `vkEnumerateInstanceLayerProperties`.
-- `pub fun VkEntry.CreateInstance(self, info: VkInstanceCreateInfo) -> Result[VkInstance,GfxError]` — Calls `vkCreateInstance` with `info` and returns a managed `VkInstance` wrapper.
-- `pub fun VkEntry.CreateInstanceSimple(self, appName: String, engineName: String, apiVersion: U32) -> Result[VkInstance,GfxError]` — Convenience helper creating a basic Vulkan instance with `appName`, `engineName`, and `apiVersion`.
-- `pub fun VkEntry.DestroyInstance(self, instance: *ffi.CVoid)` — Calls `vkDestroyInstance` directly on a raw `VkInstance` pointer.
-- `pub fun VkEntry.EnumeratePhysicalDevices(self, instance: *ffi.CVoid) -> Result[List[*ffi.CVoid],GfxError]` — Calls `vkEnumeratePhysicalDevices` directly on a raw `VkInstance` pointer.
-- `pub fun VkEntry.Close(var self)` — Closes this entry and invalidates all value copies immediately.
-- `pub fun VkInstance.Handle(self) -> Option[*ffi.CVoid]` — Returns the underlying raw `VkInstance` pointer while this instance is live and its entry is open.
-- `pub fun VkInstance.IsDestroyed(self) -> Bool` — Returns `true` once `Destroy` has completed (including on any value copy).
-- `pub fun VkInstance.EnumeratePhysicalDevices(self) -> Result[List[*ffi.CVoid],GfxError]` — Enumerates physical GPU device handles visible to this instance.
-- `pub fun VkInstance.LiveDeviceCount(self) -> I64` — Returns the number of live child `VkDevice` handles created from this instance.
-- `pub fun VkInstance.GetInstanceProcAddr(self, name: String) -> Option[*ffi.CVoid]` — Looks up an instance-level command via `vkGetInstanceProcAddr` for this instance.
-- `pub fun VkInstance.GetPhysicalDeviceProperties(self, physDev: *ffi.CVoid) -> Result[VkPhysicalDeviceSummary,GfxError]` — Queries physical device properties via `vkGetPhysicalDeviceProperties`.
-- `pub fun VkInstance.GetPhysicalDeviceFeatures(self, physDev: *ffi.CVoid) -> Result[VkPhysicalDeviceFeatures,GfxError]` — Queries physical device features via `vkGetPhysicalDeviceFeatures`.
-- `pub fun VkInstance.GetPhysicalDeviceQueueFamilyProperties(self, physDev: *ffi.CVoid) -> Result[List[VkQueueFamilyProperties],GfxError]` — Queries queue family properties via `vkGetPhysicalDeviceQueueFamilyProperties`.
-- `pub fun VkInstance.GetPhysicalDeviceMemoryProperties(self, physDev: *ffi.CVoid) -> Result[VkPhysicalDeviceMemoryProperties,GfxError]` — Queries physical device memory properties via `vkGetPhysicalDeviceMemoryProperties`.
-- `pub fun VkInstance.GetPhysicalDeviceFormatProperties(self, physDev: *ffi.CVoid, format: I32) -> Result[VkFormatProperties,GfxError]` — Queries format capabilities via `vkGetPhysicalDeviceFormatProperties`.
-- `pub fun VkInstance.EnumerateDeviceExtensions(self, physDev: *ffi.CVoid) -> Result[List[String],GfxError]` — Queries available device extensions via `vkEnumerateDeviceExtensionProperties`.
-- `pub fun VkInstance.CreateDevice(self, physDev: *ffi.CVoid, queueFamilyIndex: U32) -> Result[VkDevice,GfxError]` — Creates a logical `VkDevice` with one queue from `queueFamilyIndex` and resolves all Vulkan 1.3 device commands.
-- `pub fun VkInstance.CreateDeviceWithInfo(self, physDev: *ffi.CVoid, info: VkDeviceCreateInfo) -> Result[VkDevice,GfxError]` — Creates a logical `VkDevice` using an explicit `VkDeviceCreateInfo` descriptor.
-- `pub fun VkInstance.Destroy(var self)` — Destroys this `VkInstance` via `vkDestroyInstance`.
+- `pub struct VkBuffer { /* private fields */ }` — Managed `VkBuffer` handle with memory requirement queries and binding.
+- `pub fun VkBuffer.Handle(self) -> U64`
+- `pub fun VkBuffer.Size(self) -> U64`
+- `pub fun VkBuffer.IsDestroyed(self) -> Bool`
+- `pub fun VkBuffer.GetMemoryRequirements(self) -> Result[VkMemoryRequirements,GfxError]`
+- `pub fun VkBuffer.BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Result[Unit,GfxError]`
+- `pub fun VkBuffer.Destroy(var self)`
+- `pub struct VkDeviceMemory { /* private fields */ }` — Managed `VkDeviceMemory` allocation handle with map/unmap/flush/invalidate wrappers.
+- `pub fun VkDeviceMemory.Handle(self) -> U64`
+- `pub fun VkDeviceMemory.Size(self) -> U64`
+- `pub fun VkDeviceMemory.IsDestroyed(self) -> Bool`
+- `pub fun VkDeviceMemory.Map(self, offset: U64, size: U64) -> Result[*ffi.CVoid,GfxError]`
+- `pub fun VkDeviceMemory.Unmap(self) -> Result[Unit,GfxError]`
+- `pub fun VkDeviceMemory.Flush(self, offset: U64, size: U64) -> Result[Unit,GfxError]`
+- `pub fun VkDeviceMemory.Invalidate(self, offset: U64, size: U64) -> Result[Unit,GfxError]`
+- `pub fun VkDeviceMemory.Destroy(var self)`
+- `pub struct VkImage { /* private fields */ }` — Managed `VkImage` handle.
+- `pub fun VkImage.Handle(self) -> U64`
+- `pub fun VkImage.IsDestroyed(self) -> Bool`
+- `pub fun VkImage.GetMemoryRequirements(self) -> Result[VkMemoryRequirements,GfxError]`
+- `pub fun VkImage.BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Result[Unit,GfxError]`
+- `pub fun VkImage.Destroy(var self)`
+- `pub struct VkImageView { /* private fields */ }` — Managed `VkImageView` handle.
+- `pub fun VkImageView.Handle(self) -> U64`
+- `pub fun VkImageView.IsDestroyed(self) -> Bool`
+- `pub fun VkImageView.Destroy(var self)`
 - `pub struct VkOffset2D { pub x: I32 pub y: I32 }` — C ABI layout matching `VkOffset2D`.
 - `pub fun VkOffset2D.New(x: I32, y: I32) -> VkOffset2D` — Creates a `VkOffset2D` with `(x, y)`.
 - `pub struct VkExtent2D { pub width: U32 pub height: U32 }` — C ABI layout matching `VkExtent2D`.

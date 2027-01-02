@@ -1,0 +1,270 @@
+//! Shared Vulkan child handle teardown helpers and managed memory/buffer/image resources.
+
+import core.ffi
+
+struct VkHandleState {
+	device: ^VkDeviceState
+	handle: U64
+	size: U64
+	destroyed: Bool
+}
+
+fun NewVkChildState(device: ^VkDeviceState, handle: U64, size: U64) -> ^VkHandleState {
+	device.liveChildren += 1
+	box VkHandleState{
+		device: device
+		handle: handle
+		size: size
+		destroyed: false
+	}
+}
+
+fun RequireChildHandle(state: ^VkHandleState, kind: String) -> struct(*ffi.CVoid, U64) ! GfxError {
+	if state.destroyed || state.handle == 0u64 {
+		return .Err(GfxError.InvalidArgument(kind + " has been destroyed"))
+	}
+	let dev = match state.device.handle {
+		.Some(p) => p
+		.None => return .Err(GfxError.InvalidArgument("parent VkDevice is null"))
+	}
+	if state.device.nativeDestroyed || state.device.parentInstance.lifecycle.unloaded {
+		return .Err(GfxError.InvalidArgument("parent VkDevice has been unloaded"))
+	}
+	.Ok(.(dev, state.handle))
+}
+
+fun DestroyVkChildHandle(state: ^VkHandleState, destroyFn: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]) {
+	if state.destroyed {
+		return
+	}
+	state.destroyed = true
+	let h = state.handle
+	state.handle = 0u64
+	if h != 0u64 && !state.device.nativeDestroyed && !state.device.parentInstance.lifecycle.unloaded {
+		if let .Some(dev) = state.device.handle {
+			if let .Some(fnDestroy) = destroyFn {
+				// SAFETY: `fnDestroy` matches the resolved Vulkan child teardown signature; `dev` and `h` are validated live and destroyed once.
+				unsafe fnDestroy(dev, h, .None)
+			}
+		}
+	}
+	ReleaseDeviceChild(state.device)
+}
+
+/// Managed `VkBuffer` handle with memory requirement queries and binding.
+pub struct VkBuffer {
+	state: ^VkHandleState
+}
+
+def VkBuffer {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun Size(self) -> U64 {
+		self.state.size
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun GetMemoryRequirements(self) -> VkMemoryRequirements ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkBuffer")
+		let fnPtr = match self.state.device.dispatch.getBufferMemoryRequirements {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetBufferMemoryRequirements"))
+		}
+		var req = VkMemoryRequirements{}
+		// SAFETY: vkGetBufferMemoryRequirements matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		unsafe fnPtr(pair.0, pair.1, &req)
+		.Ok(req)
+	}
+
+	pub fun BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkBuffer")
+		let memHandle = memory.Handle()
+		if memHandle == 0u64 {
+			return .Err(GfxError.InvalidArgument("VkDeviceMemory has been destroyed"))
+		}
+		let fnPtr = match self.state.device.dispatch.bindBufferMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBindBufferMemory"))
+		}
+		// SAFETY: vkBindBufferMemory matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		let rc = unsafe fnPtr(pair.0, pair.1, memHandle, offset)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkBindBufferMemory failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyBuffer)
+	}
+}
+
+/// Managed `VkDeviceMemory` allocation handle with map/unmap/flush/invalidate wrappers.
+pub struct VkDeviceMemory {
+	state: ^VkHandleState
+}
+
+def VkDeviceMemory {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun Size(self) -> U64 {
+		self.state.size
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Map(self, offset: U64, size: U64) -> *ffi.CVoid ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		if size != VK_WHOLE_SIZE && (offset > self.state.size || size > self.state.size - offset) {
+			return .Err(GfxError.InvalidArgument("VkDeviceMemory.Map range exceeds allocation size"))
+		}
+		let fnPtr = match self.state.device.dispatch.mapMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkMapMemory"))
+		}
+		var mapped: ?*ffi.CVoid = .None
+		// SAFETY: vkMapMemory matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		let rc = unsafe fnPtr(pair.0, pair.1, offset, size, 0u32, &mapped)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkMapMemory failed: " + VkResultToString(rc)))
+		}
+		match mapped {
+			.Some(p) => .Ok(p)
+			.None => .Err(GfxError.VulkanError(VK_ERROR_MEMORY_MAP_FAILED, "vkMapMemory returned null pointer"))
+		}
+	}
+
+	pub fun Unmap(self) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		let fnPtr = match self.state.device.dispatch.unmapMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkUnmapMemory"))
+		}
+		// SAFETY: vkUnmapMemory matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		unsafe fnPtr(pair.0, pair.1)
+		.Ok(.())
+	}
+
+	pub fun Flush(self, offset: U64, size: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		let fnPtr = match self.state.device.dispatch.flushMappedMemoryRanges {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkFlushMappedMemoryRanges"))
+		}
+		var rng = VkMappedMemoryRange{ memory: pair.1; offset: offset; size: size }
+		// SAFETY: vkFlushMappedMemoryRanges matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		let rc = unsafe fnPtr(pair.0, 1u32, &rng)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkFlushMappedMemoryRanges failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Invalidate(self, offset: U64, size: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkDeviceMemory")
+		let fnPtr = match self.state.device.dispatch.invalidateMappedMemoryRanges {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkInvalidateMappedMemoryRanges"))
+		}
+		var rng = VkMappedMemoryRange{ memory: pair.1; offset: offset; size: size }
+		// SAFETY: vkInvalidateMappedMemoryRanges matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		let rc = unsafe fnPtr(pair.0, 1u32, &rng)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkInvalidateMappedMemoryRanges failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.freeMemory)
+	}
+}
+
+/// Managed `VkImage` handle.
+pub struct VkImage {
+	state: ^VkHandleState
+}
+
+def VkImage {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun GetMemoryRequirements(self) -> VkMemoryRequirements ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkImage")
+		let fnPtr = match self.state.device.dispatch.getImageMemoryRequirements {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetImageMemoryRequirements"))
+		}
+		var req = VkMemoryRequirements{}
+		// SAFETY: vkGetImageMemoryRequirements matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		unsafe fnPtr(pair.0, pair.1, &req)
+		.Ok(req)
+	}
+
+	pub fun BindMemory(self, memory: VkDeviceMemory, offset: U64) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkImage")
+		let memHandle = memory.Handle()
+		if memHandle == 0u64 {
+			return .Err(GfxError.InvalidArgument("VkDeviceMemory has been destroyed"))
+		}
+		let fnPtr = match self.state.device.dispatch.bindImageMemory {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBindImageMemory"))
+		}
+		// SAFETY: vkBindImageMemory matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		let rc = unsafe fnPtr(pair.0, pair.1, memHandle, offset)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkBindImageMemory failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyImage)
+	}
+}
+
+/// Managed `VkImageView` handle.
+pub struct VkImageView {
+	state: ^VkHandleState
+}
+
+def VkImageView {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyImageView)
+	}
+}

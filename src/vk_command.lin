@@ -1,0 +1,290 @@
+//! Managed Vulkan 1.3 command pool (`VkCommandPool`) and `vkCmd*` command buffer recording wrappers.
+
+import core.ffi
+
+/// Managed `VkCommandPool` handle with command buffer allocation and recording wrappers.
+pub struct VkCommandPool {
+	state: ^VkHandleState
+}
+
+def VkCommandPool {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	/// Resets the command pool (`vkResetCommandPool`).
+	pub fun Reset(self, flags: U32) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.resetCommandPool {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetCommandPool"))
+		}
+		// SAFETY: vkResetCommandPool matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		let rc = unsafe fnPtr(pair.0, pair.1, flags)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkResetCommandPool failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Allocates `count` command buffers from this pool (`vkAllocateCommandBuffers`).
+	pub fun AllocateCommandBuffers(self, level: U32, count: U32) -> List[*ffi.CVoid] ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkCommandPool")
+		if count == 0u32 {
+			return .Err(GfxError.InvalidArgument("commandBufferCount must be > 0"))
+		}
+		let fnPtr = match self.state.device.dispatch.allocateCommandBuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkAllocateCommandBuffers"))
+		}
+		var info = VkCommandBufferAllocateInfo{ commandPool: pair.1; level: level; commandBufferCount: count }
+		let rawBuf = List[?*ffi.CVoid].WithCapacity(count as I64)
+		var i: I64 = 0
+		for i < count as I64 {
+			rawBuf.Push(.None)
+			i += 1
+		}
+		var rc: I32 = VK_SUCCESS
+		fixed (rawBuf) {
+			// SAFETY: vkAllocateCommandBuffers matches the resolved Vulkan signature; handles are live and the buffer is pinned by fixed for this call.
+			rc = unsafe fnPtr(pair.0, &info, rawBuf.AsPtr())
+		}
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkAllocateCommandBuffers failed: " + VkResultToString(rc)))
+		}
+		let out: List[*ffi.CVoid] = []
+		i = 0
+		for i < rawBuf.Len() {
+			if let .Some(cb) = rawBuf[i] {
+				out.Push(cb)
+			}
+			i += 1
+		}
+		.Ok(out)
+	}
+
+	/// Frees command buffers back to this pool (`vkFreeCommandBuffers`).
+	pub fun FreeCommandBuffers(self, cmdBufs: Slice[*ffi.CVoid]) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkCommandPool")
+		if cmdBufs.Len() == 0 {
+			return .Ok(.())
+		}
+		let fnPtr = match self.state.device.dispatch.freeCommandBuffers {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkFreeCommandBuffers"))
+		}
+		let raw = List[?*ffi.CVoid].WithCapacity(cmdBufs.Len())
+		var i: I64 = 0
+		for i < cmdBufs.Len() {
+			raw.Push(.Some(cmdBufs[i]))
+			i += 1
+		}
+		fixed (raw) {
+			// SAFETY: vkFreeCommandBuffers matches the resolved Vulkan signature; handles are live and the buffer is pinned by fixed for this call.
+			unsafe fnPtr(pair.0, pair.1, raw.Len() as U32, raw.AsPtr())
+		}
+		.Ok(.())
+	}
+
+	/// Begins recording `cmdBuf` (`vkBeginCommandBuffer`).
+	pub fun BeginCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.beginCommandBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkBeginCommandBuffer"))
+		}
+		var info = VkCommandBufferBeginInfo{ flags: flags }
+		// SAFETY: vkBeginCommandBuffer matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		let rc = unsafe fnPtr(cmdBuf, &info)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkBeginCommandBuffer failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Finishes recording `cmdBuf` (`vkEndCommandBuffer`).
+	pub fun EndCommandBuffer(self, cmdBuf: *ffi.CVoid) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.endCommandBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkEndCommandBuffer"))
+		}
+		// SAFETY: vkEndCommandBuffer matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		let rc = unsafe fnPtr(cmdBuf)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkEndCommandBuffer failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Resets a single command buffer (`vkResetCommandBuffer`).
+	pub fun ResetCommandBuffer(self, cmdBuf: *ffi.CVoid, flags: U32) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.resetCommandBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetCommandBuffer"))
+		}
+		// SAFETY: vkResetCommandBuffer matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		let rc = unsafe fnPtr(cmdBuf, flags)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkResetCommandBuffer failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Records `vkCmdBeginRenderPass`.
+	pub fun CmdBeginRenderPass(
+		self,
+		cmdBuf: *ffi.CVoid,
+		info: VkRenderPassBeginInfo,
+		contents: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdBeginRenderPass {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdBeginRenderPass"))
+		}
+		var local = info
+		// SAFETY: vkCmdBeginRenderPass matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		unsafe fnPtr(cmdBuf, &local, contents)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdEndRenderPass`.
+	pub fun CmdEndRenderPass(self, cmdBuf: *ffi.CVoid) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdEndRenderPass {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdEndRenderPass"))
+		}
+		// SAFETY: vkCmdEndRenderPass matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		unsafe fnPtr(cmdBuf)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdBindPipeline`.
+	pub fun CmdBindPipeline(self, cmdBuf: *ffi.CVoid, bindPoint: U32, pipelineHandle: U64) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdBindPipeline {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdBindPipeline"))
+		}
+		// SAFETY: vkCmdBindPipeline matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		unsafe fnPtr(cmdBuf, bindPoint, pipelineHandle)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdSetViewport`.
+	pub fun CmdSetViewport(self, cmdBuf: *ffi.CVoid, viewport: VkViewport) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdSetViewport {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdSetViewport"))
+		}
+		var vp = viewport
+		// SAFETY: vkCmdSetViewport matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		unsafe fnPtr(cmdBuf, 0u32, 1u32, &vp)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdSetScissor`.
+	pub fun CmdSetScissor(self, cmdBuf: *ffi.CVoid, scissor: VkRect2D) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdSetScissor {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdSetScissor"))
+		}
+		var sc = scissor
+		// SAFETY: vkCmdSetScissor matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		unsafe fnPtr(cmdBuf, 0u32, 1u32, &sc)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdDraw`.
+	pub fun CmdDraw(
+		self,
+		cmdBuf: *ffi.CVoid,
+		vertexCount: U32,
+		instanceCount: U32,
+		firstVertex: U32,
+		firstInstance: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdDraw {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDraw"))
+		}
+		// SAFETY: vkCmdDraw matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		unsafe fnPtr(cmdBuf, vertexCount, instanceCount, firstVertex, firstInstance)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdDrawIndexed`.
+	pub fun CmdDrawIndexed(
+		self,
+		cmdBuf: *ffi.CVoid,
+		indexCount: U32,
+		instanceCount: U32,
+		firstIndex: U32,
+		vertexOffset: I32,
+		firstInstance: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdDrawIndexed {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDrawIndexed"))
+		}
+		// SAFETY: vkCmdDrawIndexed matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		unsafe fnPtr(cmdBuf, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdDispatch`.
+	pub fun CmdDispatch(
+		self,
+		cmdBuf: *ffi.CVoid,
+		groupCountX: U32,
+		groupCountY: U32,
+		groupCountZ: U32,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdDispatch {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdDispatch"))
+		}
+		// SAFETY: vkCmdDispatch matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		unsafe fnPtr(cmdBuf, groupCountX, groupCountY, groupCountZ)
+		.Ok(.())
+	}
+
+	/// Records `vkCmdCopyBuffer`.
+	pub fun CmdCopyBuffer(
+		self,
+		cmdBuf: *ffi.CVoid,
+		srcBuffer: U64,
+		dstBuffer: U64,
+		region: VkBufferCopy,
+	) -> Unit ! GfxError {
+		_ = try RequireChildHandle(self.state, "VkCommandPool")
+		let fnPtr = match self.state.device.dispatch.cmdCopyBuffer {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkCmdCopyBuffer"))
+		}
+		var copyRegion = region
+		// SAFETY: vkCmdCopyBuffer matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		unsafe fnPtr(cmdBuf, srcBuffer, dstBuffer, 1u32, &copyRegion)
+		.Ok(.())
+	}
+
+	/// Destroys this `VkCommandPool` idempotently.
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyCommandPool)
+	}
+}

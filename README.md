@@ -7,11 +7,11 @@ Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **
 ## Features
 
 - **Dynamic Cross-Platform Loader (`src/loader.lin`)**:
-  - Delegates runtime shared-library loading, symbol resolution, and safe handle closing to [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.4`).
+  - Delegates runtime shared-library loading, symbol resolution, and safe handle closing to [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.7`).
   - Supports `LIN_VULKAN_LIB` and `LIN_OPENGL_LIB` environment overrides as well as standard platform paths (`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`, OpenGL framework / `libGL.so.1` / `opengl32.dll`).
   - Gracefully returns `.Err(GfxError.LibraryNotFound(...))` when graphics drivers are absent (e.g. headless CI).
   - Rejects interior NUL bytes in native library paths, symbol names, shader sources, uniform names, and application/engine names with structured errors instead of truncating C strings.
-- **Vulkan 1.3 (`src/vk_constants.lin`, `src/vk_types.lin`, `src/vk_loader.lin`, `src/vk_device.lin`)**:
+- **Vulkan 1.3 (`src/vk_constants.lin`, `src/vk_types.lin`, `src/vk_loader.lin`, `src/vk_instance.lin`, `src/vk_device_dispatch.lin`, `src/vk_device.lin`, `src/vk_command.lin`, `src/vk_resources.lin`, `src/vk_pipeline_sync.lin`)**:
   - `VK_MAKE_API_VERSION` and variant/major/minor/patch decoders (`VK_API_VERSION_1_0`..`1_3`).
   - Canonical `VkResult`, `VkStructureType`, `VkFormat`, `VkBufferUsageFlags`, `VkShaderStageFlags`, queue/memory/image/sync/pipeline flags, and `VkPrimitiveTopology` constants.
   - 70+ dynamic Vulkan 1.3 global, instance, physical-device, logical-device, queue, command-pool/buffer, buffer/memory, image/image-view, shader/pipeline/render-pass/framebuffer, fence/semaphore, and `vkCmd*` bindings resolved through `vkGetInstanceProcAddr` and `vkGetDeviceProcAddr`.
@@ -26,7 +26,7 @@ Cross-platform dynamic `core.ffi` + `std.ffi` bindings for **Vulkan 1.3** and **
 ## Requirements
 
 - **Lin**: `>= 0.22.0`
-- **Dependency**: `"lin-community/dynload" = ">=0.1.4"`
+- **Dependency**: `"lin-community/dynload" = ">=0.1.7"`
 
 ## Installation
 
@@ -34,7 +34,7 @@ Add `gfx-ffi` to `lin.toml` using the underscore alias:
 
 ```toml
 [dependencies]
-gfx_ffi = { pkg = "lin-community/gfx-ffi", version = "0.2.1" }
+gfx_ffi = { pkg = "lin-community/gfx-ffi", version = "0.2.4" }
 ```
 
 ## Quick Start
@@ -58,17 +58,15 @@ pub fun RenderFrame(loader: gfx_ffi.GlLoader, api: gfx_ffi.GlApi, vsSrc: String,
 
 ## Performance Baselines
 
-Latest recorded medians (`aarch64-macos`): `Mat4Mul` `72.3 ns`, `VertexLayoutBuild` `1.1 us`, `VkApiVersionFormat` `119.4 ns`, `GlRenderStateApplyMock` `397.2 ns`, `GlShaderUniformCacheMock` `114.4 ns`.
+Latest recorded medians (`0.2.4` | `Lin 0.22.0` | `aarch64-macos` | `lin bench --opt speed --time 100ms --samples 3`):
 
-Historical serial baseline (`lin bench 0.21.3` | `aarch64-macos` | `samples=5`, `warmup=50ms`, `time=200ms`):
-
-| Benchmark | 0.1.5 Baseline | 0.2.0 Median | Allocs / op | Notes |
-| :--- | :---: | :---: | :---: | :--- |
-| `BenchMat4Mul` | 74.1 ns | 66.4 ns (±2.3%) | 0 B / 0 | Existing baseline |
-| `BenchVertexLayoutBuild` | 6.9 µs | 6.4 µs (±1.2%) | 879 B / 9 | Existing baseline |
-| `BenchVkApiVersionFormat` | 4.8 µs | 4.5 µs (±0.4%) | 256 B / 10 | Existing baseline |
-| `BenchGlRenderStateApplyMock` | — | 2.1 µs (±0.5%) | 0 B / 0 | New 0.2.0 mock state apply |
-| `BenchGlShaderUniformCacheMock` | — | 328.8 ns (±0.9%) | 0 B / 0 | New 0.2.0 steady-state uniform cache hit |
+| Benchmark | 0.2.4 Median | Allocs / op | Notes |
+| :--- | :---: | :---: | :--- |
+| `BenchMat4Mul` | 72.9 ns (±0.6%) | 0 B / 0 | 4x4 matrix multiply |
+| `BenchVertexLayoutBuild` | 1.2 µs (±1.8%) | 660 B / 9 | Vertex attribute stride/offset builder |
+| `BenchVkApiVersionFormat` | 89.9 ns (±0.4%) | 16 B / 1 | Vulkan API version formatter |
+| `BenchGlRenderStateApplyMock` | 377.7 ns (±2.2%) | 0 B / 0 | Mock GL render state apply |
+| `BenchGlShaderUniformCacheMock` | 114.7 ns (±0.7%) | 0 B / 0 | Steady-state uniform cache hit |
 
 ## Known Limitations
 

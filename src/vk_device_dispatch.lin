@@ -1,0 +1,463 @@
+//! Vulkan 1.3 device-level dispatch table (60+ core symbols) and dynamic symbol resolution.
+
+import core.alloc
+import core.ffi
+import std.ffi as sffi
+
+/// Resolved Vulkan 1.3 logical-device command table (populated via `vkGetDeviceProcAddr`
+/// with fallback to `vkGetInstanceProcAddr`).
+pub struct VkDeviceDispatch {
+	pub getDeviceProcAddr: ?ffi.CFunc[(*ffi.CVoid, *U8) -> ?*ffi.CVoid]
+	// Device & Queue (7)
+	pub destroyDevice: ?ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid) -> Unit]
+	pub getDeviceQueue: ?ffi.CFunc[(*ffi.CVoid, U32, U32, *?*ffi.CVoid) -> Unit]
+	pub deviceWaitIdle: ?ffi.CFunc[(*ffi.CVoid) -> I32]
+	pub queueSubmit: ?ffi.CFunc[(*ffi.CVoid, U32, ?*VkSubmitInfo, U64) -> I32]
+	pub queueWaitIdle: ?ffi.CFunc[(*ffi.CVoid) -> I32]
+	pub queueBindSparse: ?ffi.CFunc[(*ffi.CVoid, U32, ?*ffi.CVoid, U64) -> I32]
+	pub getDeviceQueue2: ?ffi.CFunc[(*ffi.CVoid, *ffi.CVoid, *?*ffi.CVoid) -> Unit]
+	// Command Pool & Command Buffer (9)
+	pub createCommandPool: ?ffi.CFunc[(*ffi.CVoid, *VkCommandPoolCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyCommandPool: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub resetCommandPool: ?ffi.CFunc[(*ffi.CVoid, U64, U32) -> I32]
+	pub trimCommandPool: ?ffi.CFunc[(*ffi.CVoid, U64, U32) -> Unit]
+	pub allocateCommandBuffers: ?ffi.CFunc[(*ffi.CVoid, *VkCommandBufferAllocateInfo, *?*ffi.CVoid) -> I32]
+	pub freeCommandBuffers: ?ffi.CFunc[(*ffi.CVoid, U64, U32, *?*ffi.CVoid) -> Unit]
+	pub beginCommandBuffer: ?ffi.CFunc[(*ffi.CVoid, *VkCommandBufferBeginInfo) -> I32]
+	pub endCommandBuffer: ?ffi.CFunc[(*ffi.CVoid) -> I32]
+	pub resetCommandBuffer: ?ffi.CFunc[(*ffi.CVoid, U32) -> I32]
+	// Buffer & Device Memory (10)
+	pub createBuffer: ?ffi.CFunc[(*ffi.CVoid, *VkBufferCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyBuffer: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub getBufferMemoryRequirements: ?ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit]
+	pub bindBufferMemory: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32]
+	pub allocateMemory: ?ffi.CFunc[(*ffi.CVoid, *VkMemoryAllocateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub freeMemory: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub mapMemory: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U64, U32, *?*ffi.CVoid) -> I32]
+	pub unmapMemory: ?ffi.CFunc[(*ffi.CVoid, U64) -> Unit]
+	pub flushMappedMemoryRanges: ?ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32]
+	pub invalidateMappedMemoryRanges: ?ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32]
+	// Image & ImageView (6)
+	pub createImage: ?ffi.CFunc[(*ffi.CVoid, *VkImageCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyImage: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub getImageMemoryRequirements: ?ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit]
+	pub bindImageMemory: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32]
+	pub createImageView: ?ffi.CFunc[(*ffi.CVoid, *VkImageViewCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyImageView: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	// Shader, Pipeline, RenderPass, Framebuffer (11)
+	pub createShaderModule: ?ffi.CFunc[(*ffi.CVoid, *VkShaderModuleCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyShaderModule: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createPipelineLayout: ?ffi.CFunc[(*ffi.CVoid, *VkPipelineLayoutCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyPipelineLayout: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createRenderPass: ?ffi.CFunc[(*ffi.CVoid, *VkRenderPassCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyRenderPass: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createFramebuffer: ?ffi.CFunc[(*ffi.CVoid, *VkFramebufferCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyFramebuffer: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub createGraphicsPipelines: ?ffi.CFunc[(*ffi.CVoid, U64, U32, *VkGraphicsPipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub createComputePipelines: ?ffi.CFunc[(*ffi.CVoid, U64, U32, *VkComputePipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyPipeline: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	// Sync: Fence & Semaphore (7)
+	pub createFence: ?ffi.CFunc[(*ffi.CVoid, *VkFenceCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroyFence: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	pub waitForFences: ?ffi.CFunc[(*ffi.CVoid, U32, *U64, U32, U64) -> I32]
+	pub resetFences: ?ffi.CFunc[(*ffi.CVoid, U32, *U64) -> I32]
+	pub getFenceStatus: ?ffi.CFunc[(*ffi.CVoid, U64) -> I32]
+	pub createSemaphore: ?ffi.CFunc[(*ffi.CVoid, *VkSemaphoreCreateInfo, ?*ffi.CVoid, *U64) -> I32]
+	pub destroySemaphore: ?ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit]
+	// Command Buffer Recording (10)
+	pub cmdBeginRenderPass: ?ffi.CFunc[(*ffi.CVoid, *VkRenderPassBeginInfo, U32) -> Unit]
+	pub cmdEndRenderPass: ?ffi.CFunc[(*ffi.CVoid) -> Unit]
+	pub cmdBindPipeline: ?ffi.CFunc[(*ffi.CVoid, U32, U64) -> Unit]
+	pub cmdSetViewport: ?ffi.CFunc[(*ffi.CVoid, U32, U32, *VkViewport) -> Unit]
+	pub cmdSetScissor: ?ffi.CFunc[(*ffi.CVoid, U32, U32, *VkRect2D) -> Unit]
+	pub cmdDraw: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32) -> Unit]
+	pub cmdDrawIndexed: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32, I32, U32) -> Unit]
+	pub cmdDispatch: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32) -> Unit]
+	pub cmdCopyBuffer: ?ffi.CFunc[(*ffi.CVoid, U64, U64, U32, *VkBufferCopy) -> Unit]
+	pub cmdPipelineBarrier: ?ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid) -> Unit]
+	pub resolvedCount: I64
+}
+
+fun LookupVkDeviceProc(
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+	name: String,
+) -> ?*ffi.CVoid {
+	// SAFETY: sffi.ToCString allocates a NUL-terminated copy and returns .None on interior NUL.
+	let cname = match unsafe sffi.ToCString(name) {
+		.Some(p) => p
+		.None => return .None
+	}
+	defer {
+		// SAFETY: cname was allocated by sffi.ToCString above and is freed once.
+		unsafe alloc.Free(cname)
+	}
+	if let .Some(getDevProc) = instDispatch.getDeviceProcAddr {
+		// SAFETY: getDevProc matches vkGetDeviceProcAddr; device and cname are valid for this call.
+		if let .Some(p) = unsafe getDevProc(device, cname) {
+			return .Some(p)
+		}
+	}
+	let getInstProc = instDispatch.getInstanceProcAddr
+	// SAFETY: fallback to vkGetInstanceProcAddr(instance, name).
+	unsafe getInstProc(inst, cname)
+}
+
+fun ResolveVkDeviceCoreDispatch(
+	d: ^VkDeviceDispatch,
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+) -> I64 {
+	var cnt: I64 = 0
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyDevice") {
+		d.destroyDevice = .Some(p as ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetDeviceQueue") {
+		d.getDeviceQueue = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, *?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDeviceWaitIdle") {
+		d.deviceWaitIdle = .Some(p as ffi.CFunc[(*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkQueueSubmit") {
+		d.queueSubmit = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, ?*VkSubmitInfo, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkQueueWaitIdle") {
+		d.queueWaitIdle = .Some(p as ffi.CFunc[(*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkQueueBindSparse") {
+		d.queueBindSparse = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, ?*ffi.CVoid, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetDeviceQueue2") {
+		d.getDeviceQueue2 = .Some(p as ffi.CFunc[(*ffi.CVoid, *ffi.CVoid, *?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateCommandPool") {
+		d.createCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkCommandPoolCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyCommandPool") {
+		d.destroyCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkResetCommandPool") {
+		d.resetCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkTrimCommandPool") {
+		d.trimCommandPool = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkAllocateCommandBuffers") {
+		d.allocateCommandBuffers = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkCommandBufferAllocateInfo, *?*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkFreeCommandBuffers") {
+		d.freeCommandBuffers = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32, *?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkBeginCommandBuffer") {
+		d.beginCommandBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkCommandBufferBeginInfo) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkEndCommandBuffer") {
+		d.endCommandBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkResetCommandBuffer") {
+		d.resetCommandBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U32) -> I32])
+		cnt += 1
+	}
+	cnt
+}
+
+fun ResolveVkDeviceMemoryDispatch(
+	d: ^VkDeviceDispatch,
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+) -> I64 {
+	var cnt: I64 = 0
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateBuffer") {
+		d.createBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkBufferCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyBuffer") {
+		d.destroyBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetBufferMemoryRequirements") {
+		d.getBufferMemoryRequirements = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkBindBufferMemory") {
+		d.bindBufferMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkAllocateMemory") {
+		d.allocateMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkMemoryAllocateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkFreeMemory") {
+		d.freeMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkMapMemory") {
+		d.mapMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U64, U32, *?*ffi.CVoid) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkUnmapMemory") {
+		d.unmapMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkFlushMappedMemoryRanges") {
+		d.flushMappedMemoryRanges = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkInvalidateMappedMemoryRanges") {
+		d.invalidateMappedMemoryRanges = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *VkMappedMemoryRange) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateImage") {
+		d.createImage = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkImageCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyImage") {
+		d.destroyImage = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetImageMemoryRequirements") {
+		d.getImageMemoryRequirements = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, *VkMemoryRequirements) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkBindImageMemory") {
+		d.bindImageMemory = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateImageView") {
+		d.createImageView = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkImageViewCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyImageView") {
+		d.destroyImageView = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	cnt
+}
+
+fun ResolveVkDevicePipelineSyncDispatch(
+	d: ^VkDeviceDispatch,
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+) -> I64 {
+	var cnt: I64 = 0
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateShaderModule") {
+		d.createShaderModule = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkShaderModuleCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyShaderModule") {
+		d.destroyShaderModule = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreatePipelineLayout") {
+		d.createPipelineLayout = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkPipelineLayoutCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyPipelineLayout") {
+		d.destroyPipelineLayout = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateRenderPass") {
+		d.createRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkRenderPassCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyRenderPass") {
+		d.destroyRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateFramebuffer") {
+		d.createFramebuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkFramebufferCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyFramebuffer") {
+		d.destroyFramebuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateGraphicsPipelines") {
+		d.createGraphicsPipelines = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32, *VkGraphicsPipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateComputePipelines") {
+		d.createComputePipelines = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U32, *VkComputePipelineCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyPipeline") {
+		d.destroyPipeline = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateFence") {
+		d.createFence = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkFenceCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroyFence") {
+		d.destroyFence = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkWaitForFences") {
+		d.waitForFences = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *U64, U32, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkResetFences") {
+		d.resetFences = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkGetFenceStatus") {
+		d.getFenceStatus = .Some(p as ffi.CFunc[(*ffi.CVoid, U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCreateSemaphore") {
+		d.createSemaphore = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkSemaphoreCreateInfo, ?*ffi.CVoid, *U64) -> I32])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkDestroySemaphore") {
+		d.destroySemaphore = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	cnt
+}
+
+fun ResolveVkDeviceCmdDispatch(
+	d: ^VkDeviceDispatch,
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+) -> I64 {
+	var cnt: I64 = 0
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdBeginRenderPass") {
+		d.cmdBeginRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid, *VkRenderPassBeginInfo, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdEndRenderPass") {
+		d.cmdEndRenderPass = .Some(p as ffi.CFunc[(*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdBindPipeline") {
+		d.cmdBindPipeline = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U64) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdSetViewport") {
+		d.cmdSetViewport = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, *VkViewport) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdSetScissor") {
+		d.cmdSetScissor = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, *VkRect2D) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdDraw") {
+		d.cmdDraw = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdDrawIndexed") {
+		d.cmdDrawIndexed = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32, I32, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdDispatch") {
+		d.cmdDispatch = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdCopyBuffer") {
+		d.cmdCopyBuffer = .Some(p as ffi.CFunc[(*ffi.CVoid, U64, U64, U32, *VkBufferCopy) -> Unit])
+		cnt += 1
+	}
+	if let .Some(p) = LookupVkDeviceProc(instDispatch, inst, device, "vkCmdPipelineBarrier") {
+		d.cmdPipelineBarrier = .Some(p as ffi.CFunc[(*ffi.CVoid, U32, U32, U32, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid, U32, ?*ffi.CVoid) -> Unit])
+		cnt += 1
+	}
+	cnt
+}
+
+fun ResolveVkDeviceDispatch(
+	instDispatch: ^VkInstanceDispatch,
+	inst: ?*ffi.CVoid,
+	device: *ffi.CVoid,
+) -> ^VkDeviceDispatch {
+	let d = box VkDeviceDispatch{
+		getDeviceProcAddr: instDispatch.getDeviceProcAddr
+		destroyDevice: .None
+		getDeviceQueue: .None
+		deviceWaitIdle: .None
+		queueSubmit: .None
+		queueWaitIdle: .None
+		queueBindSparse: .None
+		getDeviceQueue2: .None
+		createCommandPool: .None
+		destroyCommandPool: .None
+		resetCommandPool: .None
+		trimCommandPool: .None
+		allocateCommandBuffers: .None
+		freeCommandBuffers: .None
+		beginCommandBuffer: .None
+		endCommandBuffer: .None
+		resetCommandBuffer: .None
+		createBuffer: .None
+		destroyBuffer: .None
+		getBufferMemoryRequirements: .None
+		bindBufferMemory: .None
+		allocateMemory: .None
+		freeMemory: .None
+		mapMemory: .None
+		unmapMemory: .None
+		flushMappedMemoryRanges: .None
+		invalidateMappedMemoryRanges: .None
+		createImage: .None
+		destroyImage: .None
+		getImageMemoryRequirements: .None
+		bindImageMemory: .None
+		createImageView: .None
+		destroyImageView: .None
+		createShaderModule: .None
+		destroyShaderModule: .None
+		createPipelineLayout: .None
+		destroyPipelineLayout: .None
+		createRenderPass: .None
+		destroyRenderPass: .None
+		createFramebuffer: .None
+		destroyFramebuffer: .None
+		createGraphicsPipelines: .None
+		createComputePipelines: .None
+		destroyPipeline: .None
+		createFence: .None
+		destroyFence: .None
+		waitForFences: .None
+		resetFences: .None
+		getFenceStatus: .None
+		createSemaphore: .None
+		destroySemaphore: .None
+		cmdBeginRenderPass: .None
+		cmdEndRenderPass: .None
+		cmdBindPipeline: .None
+		cmdSetViewport: .None
+		cmdSetScissor: .None
+		cmdDraw: .None
+		cmdDrawIndexed: .None
+		cmdDispatch: .None
+		cmdCopyBuffer: .None
+		cmdPipelineBarrier: .None
+		resolvedCount: 0
+	}
+	var cnt: I64 = 0
+	cnt += ResolveVkDeviceCoreDispatch(d, instDispatch, inst, device)
+	cnt += ResolveVkDeviceMemoryDispatch(d, instDispatch, inst, device)
+	cnt += ResolveVkDevicePipelineSyncDispatch(d, instDispatch, inst, device)
+	cnt += ResolveVkDeviceCmdDispatch(d, instDispatch, inst, device)
+	d.resolvedCount = cnt
+	d
+}

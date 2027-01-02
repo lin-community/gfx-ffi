@@ -1,0 +1,205 @@
+//! Managed Vulkan 1.3 shader, pipeline, render pass, framebuffer, fence, and semaphore handles.
+
+/// Managed `VkShaderModule` handle.
+pub struct VkShaderModule {
+	state: ^VkHandleState
+}
+
+def VkShaderModule {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyShaderModule)
+	}
+}
+
+/// Managed `VkPipelineLayout` handle.
+pub struct VkPipelineLayout {
+	state: ^VkHandleState
+}
+
+def VkPipelineLayout {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyPipelineLayout)
+	}
+}
+
+/// Managed `VkRenderPass` handle.
+pub struct VkRenderPass {
+	state: ^VkHandleState
+}
+
+def VkRenderPass {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyRenderPass)
+	}
+}
+
+/// Managed `VkFramebuffer` handle.
+pub struct VkFramebuffer {
+	state: ^VkHandleState
+}
+
+def VkFramebuffer {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyFramebuffer)
+	}
+}
+
+/// Managed `VkPipeline` handle (graphics or compute).
+pub struct VkPipeline {
+	state: ^VkHandleState
+}
+
+def VkPipeline {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyPipeline)
+	}
+}
+
+/// Managed `VkFence` handle with `Wait`, `Reset`, and `Status`.
+pub struct VkFence {
+	state: ^VkHandleState
+}
+
+def VkFence {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	/// Waits up to `timeoutNs` nanoseconds for this fence; returns `true` if signaled, `false` on `VK_TIMEOUT`.
+	pub fun Wait(self, timeoutNs: U64) -> Bool ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkFence")
+		let fnPtr = match self.state.device.dispatch.waitForFences {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkWaitForFences"))
+		}
+		var h = pair.1
+		// SAFETY: vkWaitForFences matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		let rc = unsafe fnPtr(pair.0, 1u32, &h, 1u32, timeoutNs)
+		if rc == VK_SUCCESS {
+			return .Ok(true)
+		}
+		if rc == VK_TIMEOUT {
+			return .Ok(false)
+		}
+		.Err(GfxError.VulkanError(rc, "vkWaitForFences failed: " + VkResultToString(rc)))
+	}
+
+	/// Resets this fence to unsignaled (`vkResetFences`).
+	pub fun Reset(self) -> Unit ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkFence")
+		let fnPtr = match self.state.device.dispatch.resetFences {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkResetFences"))
+		}
+		var h = pair.1
+		// SAFETY: vkResetFences matches the resolved Vulkan signature; live Vulkan handles and stack local pointers remain valid for this synchronous call.
+		let rc = unsafe fnPtr(pair.0, 1u32, &h)
+		if !VkIsSuccess(rc) {
+			return .Err(GfxError.VulkanError(rc, "vkResetFences failed: " + VkResultToString(rc)))
+		}
+		.Ok(.())
+	}
+
+	/// Queries fence status (`VK_SUCCESS` if signaled, `VK_NOT_READY` if unsignaled).
+	pub fun Status(self) -> I32 ! GfxError {
+		let pair = try RequireChildHandle(self.state, "VkFence")
+		let fnPtr = match self.state.device.dispatch.getFenceStatus {
+			.Some(f) => f
+			.None => return .Err(GfxError.SymbolNotFound("missing native symbol: vkGetFenceStatus"))
+		}
+		// SAFETY: vkGetFenceStatus matches the resolved Vulkan signature and receives validated live Vulkan handles.
+		let rc = unsafe fnPtr(pair.0, pair.1)
+		if rc == VK_SUCCESS || rc == VK_NOT_READY {
+			return .Ok(rc)
+		}
+		.Err(GfxError.VulkanError(rc, "vkGetFenceStatus failed: " + VkResultToString(rc)))
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroyFence)
+	}
+}
+
+/// Managed `VkSemaphore` handle.
+pub struct VkSemaphore {
+	state: ^VkHandleState
+}
+
+def VkSemaphore {
+	pub fun Handle(self) -> U64 {
+		if self.state.destroyed {
+			return 0u64
+		}
+		self.state.handle
+	}
+
+	pub fun IsDestroyed(self) -> Bool {
+		self.state.destroyed
+	}
+
+	pub fun Destroy(var self) {
+		DestroyVkChildHandle(self.state, self.state.device.dispatch.destroySemaphore)
+	}
+}

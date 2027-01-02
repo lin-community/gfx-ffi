@@ -7,11 +7,11 @@
 ## 功能特性
 
 - **动态跨平台加载器（`src/loader.lin`）**：
-  - 将运行时共享库加载、符号解析与安全句柄释放委托给 [`lin-community/dynload`](https://github.com/lin-community/dynload)（`>=0.1.4`）。
+  - 将运行时共享库加载、符号解析与安全句柄释放委托给 [`lin-community/dynload`](https://github.com/lin-community/dynload)（`>=0.1.7`）。
   - 支持 `LIN_VULKAN_LIB` 与 `LIN_OPENGL_LIB` 环境变量覆盖以及各平台标准路径（`libvulkan.1.dylib` / `libMoltenVK.dylib` / `libvulkan.so.1` / `vulkan-1.dll`、OpenGL framework / `libGL.so.1` / `opengl32.dll`）。
   - 在缺少图形驱动时（例如无头 CI）优雅返回 `.Err(GfxError.LibraryNotFound(...))`。
   - 拒绝原生库路径、符号名、着色器源码、uniform 名称以及应用/引擎名称中的内嵌 NUL 字节，返回结构化错误而非截断 C 字符串。
-- **Vulkan 1.3（`src/vk_constants.lin`、`src/vk_types.lin`、`src/vk_loader.lin`、`src/vk_device.lin`）**：
+- **Vulkan 1.3（`src/vk_constants.lin`、`src/vk_types.lin`、`src/vk_loader.lin`、`src/vk_instance.lin`、`src/vk_device_dispatch.lin`、`src/vk_device.lin`、`src/vk_command.lin`、`src/vk_resources.lin`、`src/vk_pipeline_sync.lin`）**：
   - `VK_MAKE_API_VERSION` 以及 variant/major/minor/patch 解码器（`VK_API_VERSION_1_0`..`1_3`）。
   - 标准 `VkResult`、`VkStructureType`、`VkFormat`、`VkBufferUsageFlags`、`VkShaderStageFlags`、队列/内存/图像/同步/管线标志与 `VkPrimitiveTopology` 常量。
   - 70+ 个动态解析的 Vulkan 1.3 核心符号，覆盖全局、实例、物理设备、逻辑设备、队列、命令池/命令缓冲、缓冲与显存映射、图像与视图、着色器/管线/RenderPass/Framebuffer、Fence/Semaphore 及 `vkCmd*` 录制命令。
@@ -26,7 +26,7 @@
 ## 环境要求
 
 - **Lin**：`>= 0.22.0`
-- **依赖**：`"lin-community/dynload" = ">=0.1.4"`
+- **依赖**：`"lin-community/dynload" = ">=0.1.7"`
 
 ## 安装
 
@@ -34,7 +34,7 @@
 
 ```toml
 [dependencies]
-gfx_ffi = { pkg = "lin-community/gfx-ffi", version = "0.2.1" }
+gfx_ffi = { pkg = "lin-community/gfx-ffi", version = "0.2.4" }
 ```
 
 ## 快速开始
@@ -58,17 +58,15 @@ pub fun RenderFrame(loader: gfx_ffi.GlLoader, api: gfx_ffi.GlApi, vsSrc: String,
 
 ## 性能基线（Performance Baselines）
 
-最新参考中位数（`aarch64-macos`）：`Mat4Mul` `72.3 ns`、`VertexLayoutBuild` `1.1 us`、`VkApiVersionFormat` `119.4 ns`、`GlRenderStateApplyMock` `397.2 ns`、`GlShaderUniformCacheMock` `114.4 ns`。
+最新实测中位数（`0.2.4` | `Lin 0.22.0` | `aarch64-macos` | `lin bench --opt speed --time 100ms --samples 3`）：
 
-历史单队列串行基线（`lin bench 0.21.3` | `aarch64-macos` | `samples=5`, `warmup=50ms`, `time=200ms`）：
-
-| 基准函数 | 0.1.5 基线 | 0.2.0 中位数 | Allocs / op | 说明 |
-| :--- | :---: | :---: | :---: | :--- |
-| `BenchMat4Mul` | 74.1 ns | 66.4 ns (±2.3%) | 0 B / 0 | 既有基准 |
-| `BenchVertexLayoutBuild` | 6.9 µs | 6.4 µs (±1.2%) | 879 B / 9 | 既有基准 |
-| `BenchVkApiVersionFormat` | 4.8 µs | 4.5 µs (±0.4%) | 256 B / 10 | 既有基准 |
-| `BenchGlRenderStateApplyMock` | — | 2.1 µs (±0.5%) | 0 B / 0 | 0.2.0 新增 Mock 状态机切换 |
-| `BenchGlShaderUniformCacheMock` | — | 328.8 ns (±0.9%) | 0 B / 0 | 0.2.0 新增 uniform 缓存命中稳态路径 |
+| 基准函数 | 0.2.4 中位数 | Allocs / op | 说明 |
+| :--- | :---: | :---: | :--- |
+| `BenchMat4Mul` | 72.9 ns (±0.6%) | 0 B / 0 | 4x4 矩阵乘法 |
+| `BenchVertexLayoutBuild` | 1.2 µs (±1.8%) | 660 B / 9 | 顶点属性步幅/偏移构建器 |
+| `BenchVkApiVersionFormat` | 89.9 ns (±0.4%) | 16 B / 1 | Vulkan API 版本格式化 |
+| `BenchGlRenderStateApplyMock` | 377.7 ns (±2.2%) | 0 B / 0 | Mock GL 渲染状态机切换 |
+| `BenchGlShaderUniformCacheMock` | 114.7 ns (±0.7%) | 0 B / 0 | uniform 缓存命中稳态路径 |
 
 ## 已知限制（Known Limitations）
 
